@@ -1,0 +1,14 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const vm=require('node:vm');
+const fs=require('node:fs');
+const ctx={window:{},document:{addEventListener(){}}};vm.createContext(ctx);vm.runInContext(fs.readFileSync(__dirname+'/timesheet-preview.js','utf8'),ctx);
+const api=ctx.window.TIPONEncodingPreview;
+const base={memberId:'a',memberName:'Test',paygroup:'PG',siteId:'s',department:'D',operationCode:'OP'};
+const row=(key,start,end,extra={})=>({...base,key,timeIn:'2026-12-09T'+start+':00+08:00',timeOut:end?'2026-12-09T'+end+':00+08:00':'',...extra});
+test('Per Hour keeps separate sessions; Per Day sums elapsed intervals, excluding the gap',()=>{const s=[row('1','06:00','10:00'),row('2','11:00','15:00')];assert.equal(api.build(s,'hour').length,2);const d=api.build(s,'day');assert.equal(d.length,1);assert.equal(d[0].elapsed,8);assert.equal(d[0].sessions,2);});
+test('Per Day preserves conflicting assignments and flags them',()=>{const d=api.build([row('1','06:00','10:00'),row('2','11:00','15:00',{operationCode:'OTHER'})],'day');assert.equal(d.length,2);assert.ok(d.every(r=>r.flags.some(f=>f.includes('Multiple assignments'))));});
+test('Missing and overlapping punches remain visible for review',()=>{assert.equal(api.build([row('1','06:00','')],'hour')[0].elapsed,null);const d=api.build([row('1','06:00','10:00'),row('2','09:00','11:00')],'hour');assert.ok(d.every(r=>r.flags.includes('Overlapping sessions')));});
+test('Overnight retains Philippine work date',()=>{const d=api.build([{...base,timeIn:'2026-12-09T22:00:00+08:00',timeOut:'2026-12-10T06:00:00+08:00'}],'hour')[0];assert.equal(d.elapsed,8);assert.equal(d.date,'2026-12-09');});
+test('Blank payroll classification is not inferred; break and ND constraints checked',()=>{const r=api.build([row('1','06:00','15:00')],'hour')[0];assert.ok(api.review(r,{}).flags.includes('Map Chapa Number'));const d={chapa:'001',dayType:'Regular',breakMinutes:'60',regular:'8',ot:'0',nd:'2'};assert.equal(api.review(r,d).net,8);assert.equal(api.review(r,d).flags.length,0);assert.ok(api.review(r,{...d,ot:'1'}).flags.some(f=>f.includes('exceed net')));assert.ok(api.review(r,{...d,nd:'9'}).flags.some(f=>f.includes('ND exceeds')));});
+test('Source sessions unchanged and CSV formulas neutralized',()=>{const r=row('1','06:00','10:00'),old=JSON.stringify(r);api.build([r],'day');assert.equal(JSON.stringify(r),old);assert.equal(api.csvCell('=SUM(A1)'), '"\'=SUM(A1)"');assert.equal(api.csvCell('00123'),'"00123"');});
