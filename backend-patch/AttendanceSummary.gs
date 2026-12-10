@@ -36,7 +36,7 @@ function tiponSummarizePairs(records,interval=0,thresholdHours=8){
     regularMinutes,potentialOTMinutes:otMinutes,nightMinutes:night(r.a,split),ndotMinutes:night(split,r.b),
     sessions:valid.length,tagging:valid.length>1?'Per Hour':'Per Day',
     shift:String(r.shift||ph(r.a)+' – '+ph(r.b)),department:String(r.department||''),
-    operationCode:String(r.operationCode||''),costCenter:String(r.costCenter||'')});
+    operationCode:String(r.operationCode||''),costCenter:String(r.costCenter||r.paygroupCostCenter||'')});
    used+=minutes;
   }
  }
@@ -60,3 +60,4 @@ function testTIPONAttendanceSummary(){
  if(result.rows.length!==2||result.rows[1].potentialOTMinutes!==60||result.rows[0].tagging!=='Per Hour')throw Error('Summary self-test failed');
  console.log('Summary self-test passed: two pairs, 8 regular hours, 1 overtime hour, Per Hour tagging.');
 }
+

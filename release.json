@@ -1,6 +1,7 @@
 {
   "app": "TIPON Face Attendance",
-  "version": "5.5.142",
-  "label": "Adds per-pair attendance Summary with regular, overtime, night hours and daily tagging."
+  "version": "5.5.143",
+  "label": "Adds Cost Center to Paygroups, attendance logs and Summary."
 }
+
 

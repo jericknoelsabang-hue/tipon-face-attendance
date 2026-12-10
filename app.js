@@ -1218,7 +1218,7 @@ function renderTerminalLogs(){
     row.timeIn?TIPONCore.phStamp(row.timeIn).slice(-8):'—',
     row.timeOut?TIPONCore.phStamp(row.timeOut).slice(-8):'—',
     row.timeOut?TIPONCore.phStamp(row.timeOut).slice(0,10):'—',
-    row.coop||'—',row.platform||'—',location,row.paygroup||'—',row.operationCode||'—',row.department||'—'
+    row.coop||'—',row.platform||'—',location,row.costCenter||row.paygroupCostCenter||row.costCenterSnapshot||'—',row.paygroup||'—',row.operationCode||'—',row.department||'—'
    ];
    return '<tr>'+data.map(value=>'<td>'+esc(value)+'</td>').join('')+'<td>'+action+'</td></tr>';
   }).join(''):'<tr><td colspan="13"><div class="empty-state">No records are available in this view. Try Reset Filters or Refresh. Stored records will not be erased.</div></td></tr>';
@@ -2050,3 +2050,4 @@ async function initializeLocal(){
 window.addEventListener('DOMContentLoaded',boot);
 
 window.TIPONWorkspaceEnter=(options={})=>enterApp(options);
+

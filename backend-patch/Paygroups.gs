@@ -16,8 +16,8 @@ function tp5PGWrite_(rows){
 }
 function tp5PGValidate_(q){
   var p=q.paygroup||{},id=TIPONOrgCore.clean(p.id,120),coop=TIPONOrgCore.clean(p.coop,80),
-    platform=tp5ResolvePlatform_(p.platform),name=TIPONOrgCore.clean(p.name,80);
-  tp5Must_(id&&TIPONOrgCore.COOPS.includes(coop)&&name.length>=2,'Paygroup ID, Cooperative and name are required.','VALIDATION');
+    platform=tp5ResolvePlatform_(p.platform),name=TIPONOrgCore.clean(p.name,80),costCenter=TIPONOrgCore.clean(p.costCenter,80);
+  tp5Must_(id&&TIPONOrgCore.COOPS.includes(coop)&&name.length>=2&&costCenter,'Paygroup ID, Cooperative and name are required.','VALIDATION');
   tp5Must_((TIPONOrgCore.COOP_PLATFORMS[coop]||[]).some(function(x){return tp5PGKey_(x)===tp5PGKey_(platform);})||
     (typeof tp5BPAllowedCoop_==='function'&&tp5BPAllowedCoop_(coop,platform)),
     'Business Platform is not assigned to the selected Cooperative.','VALIDATION');
@@ -28,7 +28,7 @@ function tp5PGValidate_(q){
   tp5Must_(departments.length<=30&&departments.every(function(x){var k=tp5PGKey_(x);if(!k||seenDepartments[k])return false;seenDepartments[k]=true;return true;}),
     'Departments must be unique, non-empty values (maximum 30).','VALIDATION');
   if(codes.length)tp5Must_(departments.length>0,'Add at least one Department when Operation Codes are enabled.','VALIDATION');
-  return {id:id,coop:coop,platform:platform,name:name,operationCodes:codes,departments:departments,updatedAt:tp5Now_(),rev:Number(p.rev)||0};
+  return {id:id,coop:coop,platform:platform,name:name,costCenter:costCenter,operationCodes:codes,departments:departments,updatedAt:tp5Now_(),rev:Number(p.rev)||0};
 }
 function tp5PGCatalog_(actor){
   var sites=tp5Read_('sites').filter(function(s){return !s.deleted;});
@@ -172,3 +172,4 @@ function tp5PGDelete_(actor,q){
   tp5PGWrite_(rows.filter(function(x){return String(x.id)!==id;}));tp5Bump_();
   tp5Audit_(actor,'PAYGROUP_DELETE',id,'Unused Paygroup deleted.');return tp5PGList_(actor);
 }
+

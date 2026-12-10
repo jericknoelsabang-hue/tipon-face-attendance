@@ -168,9 +168,9 @@ window.TIPONPaygroups = (() => {
         ? '<button type="button" class="tiny-button" data-paygroup-view-codes="' + esc(pg.id) + '">View</button>'
         : '—';
       return '<tr><td>' + esc(pg.coop || '—') + '</td><td>' + esc(pg.platform || '—') + '</td><td>' +
-        esc(locationsForPaygroup(pg)) + '</td><td><b>' + esc(pg.name || '—') + '</b></td><td>' +
+        esc(locationsForPaygroup(pg)) + '</td><td>' + esc(pg.costCenter || '—') + '</td><td><b>' + esc(pg.name || '—') + '</b></td><td>' +
         departmentView + '</td><td>' + operationCodeView + '</td>' + action + '</tr>';
-    }).join('') : '<tr><td colspan="7"><div class="empty-state">' +
+    }).join('') : '<tr><td colspan="8"><div class="empty-state">' +
       (!state.paygroupBackendReady ? 'Paygroup backend update is required. Install backend-patch/README_PAYGROUP.md and redeploy the existing Apps Script Web App.' :
         'No Paygroups have been configured for this account scope.') + '</div></td></tr>';
     if ($('adminPaygroupRows')) {
@@ -233,6 +233,8 @@ window.TIPONPaygroups = (() => {
     $('paygroupForm')?.reset();
     fillPaygroupScope(pg);
     $('paygroupName').value = pg?.name || '';
+    $('paygroupCostCenter').value = pg?.costCenter || '';
+    $('paygroupCostCenter').value = pg?.costCenter || '';
     dialogDepartments = departmentNames(pg);
     $('paygroupHasDepartments').value = dialogDepartments.length ? 'yes' : 'no';
     $('paygroupHasOperationCodes').value = dialogCodes.length ? 'yes' : 'no';
@@ -271,6 +273,8 @@ window.TIPONPaygroups = (() => {
       if (!isAdmin() && (coop !== state.user?.coop || norm(platform) !== norm(state.user?.platform)))
         throw Error('You may add or edit Paygroups only within your approved Cooperative and Business Platform.');
       const name = String($('paygroupName').value || '').trim().normalize('NFKC').replace(/\s+/g, ' ');
+      const costCenter = String($('paygroupCostCenter').value || '').trim().normalize('NFKC').replace(/\s+/g, ' ');
+      const costCenter = String($('paygroupCostCenter').value || '').trim().normalize('NFKC').replace(/\s+/g, ' ');
       const hasDepartments = $('paygroupHasDepartments').value === 'yes';
       const hasCodes = $('paygroupHasOperationCodes').value === 'yes';
       const departments = hasDepartments ? [...dialogDepartments] : [];
@@ -279,9 +283,11 @@ window.TIPONPaygroups = (() => {
           !TIPONPlatforms.optionsForCoop(coop).some(value => norm(value) === norm(platform)))
         throw Error('Select a valid Cooperative and its Business Platform.');
       if (name.length < 2 || name.length > 80) throw Error('Paygroup must be between 2 and 80 characters.');
+      if (!costCenter || costCenter.length > 80) throw Error('Enter the Cost Center for this Paygroup (maximum 80 characters).');
+      if (!costCenter || costCenter.length > 80) throw Error('Enter the Cost Center for this Paygroup (maximum 80 characters).');
       if (hasDepartments && !departments.length) throw Error('Add at least one Department or select No.');
       if (hasCodes && !operationCodes.length) throw Error('Add at least one Operation Code or select No.');
-      const payload = { id: editing?.id || uuid(), coop, platform, name, operationCodes, departments };
+      const payload = { id: editing?.id || uuid(), coop, platform, name, costCenter, operationCodes, departments };
       await TIPONAPI.call({ action: editing ? 'paygroupUpdate' : 'paygroupAdd', paygroup: payload });
       const refreshed = await TIPONSync.refreshDirectory();
       if (refreshed?.ok === false && refreshed?.readOk !== true)
@@ -489,3 +495,4 @@ window.TIPONPaygroups = (() => {
     cancelPendingSelection, forMemberAtSite
   };
 })();
+
