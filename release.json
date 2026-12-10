@@ -1,7 +1,7 @@
 {
   "app": "TIPON Face Attendance",
-  "version": "5.5.146",
-  "label": "Recovers pending attendance corrections safely."
+  "version": "5.5.147",
+  "label": "Resolves Cost Center in Summary from Paygroup mapping."
 }
 
 
