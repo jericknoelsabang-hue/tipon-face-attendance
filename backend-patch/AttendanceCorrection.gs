@@ -45,14 +45,14 @@ function tp5ProjectAttendanceSafe_(events){
  *     return tp5ApplyAttendanceCorrections_(rows);
  * This preserves raw events and synchronizes the corrected view to every device.
  */
-function tp5ApplyAttendanceCorrections_(rows){
+function tp5ApplyAttendanceCorrections_(rows,rawRows){
   var corrections=tp5Read_('operations').filter(function(x){return x&&x.kind==='attendanceCorrection';});
   if(!corrections.length)return rows;
   var bySession=new Map(corrections.map(function(x){return [String(x.sessionId),x];}));
   var needsVirtualOut=corrections.some(function(c){return !c.deleted&&c.createdOut&&c.timeOut;});
   var rawOutSessions=new Set();
   if(needsVirtualOut){
-    tp5AllEvents_().forEach(function(event){
+    (rawRows||tp5AllEvents_()).forEach(function(event){
       if(event&&!event.deleted&&event.type==='OUT')rawOutSessions.add(String(event.sessionId||event.id));
     });
   }
@@ -99,17 +99,17 @@ function tp5ApplyAttendanceCorrections_(rows){
 }
 
 /** Rebuild only the affected report session; do not erase the raw event ledger. */
-function tp5RebuildAttendanceProjection_(sessionId){
-  var active=tp5ApplyAttendanceCorrections_(tp5AllEvents_()).filter(function(e){return !e.deleted;});
+function tp5RebuildAttendanceProjection_(sessionId,rawRows){
+  var source=rawRows||tp5AllEvents_();
+  var active=tp5ApplyAttendanceCorrections_(source,source).filter(function(e){return !e.deleted;});
   var row=tp5ProjectAttendanceSafe_(active).find(function(r){return String(r.key)===String(sessionId);});
-  if(row){tp5WriteProjection_(row);SpreadsheetApp.flush();return;}
+  if(row){tp5WriteProjection_(row);return;}
   var old=tp5Find_('sessions',sessionId);
   if(old&&old._row){
     var report=tp5ReportSheet_();
     report.getRange(old._row,1,1,TIPONOrgCore.REPORT_HEADERS.length).clearContent();
     tp5Put_('sessions',Object.assign({},old,{deleted:true,updatedAt:tp5Now_()}),old);
   }
-  SpreadsheetApp.flush();
 }
 
 /** Server-authoritative attendance edit/delete with revision and audit checks. */
@@ -118,7 +118,7 @@ function tp5AttendanceCorrect_(actor,q){
     'Only an Administrator or approved User can correct attendance.','FORBIDDEN');
   var sessionId=TIPONOrgCore.clean(q.sessionId,120);
   tp5Must_(sessionId,'Attendance session is required.','VALIDATION');
-  var rawEvents=tp5AllEvents_(),all=tp5ApplyAttendanceCorrections_(rawEvents),events=all.filter(function(e){
+  var rawEvents=tp5AllEvents_(),all=tp5ApplyAttendanceCorrections_(rawEvents,rawEvents),events=all.filter(function(e){
     return !e.deleted&&String(e.sessionId||e.id)===sessionId;
   });
   var row=tp5ProjectAttendanceSafe_(events)[0];
@@ -160,10 +160,15 @@ function tp5AttendanceCorrect_(actor,q){
       return !e.deleted&&String(e.memberId)===String(row.memberId);
     })).filter(function(r){return String(r.key)!==sessionId;});
     others.forEach(function(other){
-      var otherStart=Date.parse(other.timeIn||other.timeOut),
-        otherEnd=other.timeOut?Date.parse(other.timeOut):Infinity;
-      tp5Must_(end!==null?end<=otherStart||start>=otherEnd:start>=otherEnd,
-        'The correction overlaps another attendance session.','OVERLAP');
+      // An OUT-only legacy punch is not an open session. Only a valid IN starts
+      // an interval that can conflict; half-open intervals allow adjacent shifts.
+      if(!other.timeIn)return;
+      var otherStart=Date.parse(other.timeIn);
+      if(!Number.isFinite(otherStart))return;
+      var otherEnd=other.timeOut?Date.parse(other.timeOut):Infinity;
+      if(other.timeOut&&(!Number.isFinite(otherEnd)||otherEnd<=otherStart))return;
+      var overlaps=start<otherEnd&&(end===null||end>otherStart);
+      tp5Must_(!overlaps,'The correction overlaps another attendance session.','OVERLAP');
     });
   }
   var hasRawOut=rawEvents.some(function(e){return !e.deleted&&e.type==='OUT'&&String(e.sessionId||e.id)===sessionId;});
@@ -177,7 +182,7 @@ function tp5AttendanceCorrect_(actor,q){
   var eventVersion=Number(tp5Props_().getProperty('TP5_EVENT_VERSION')||0)+1;
   tp5Props_().setProperty('TP5_EVENT_VERSION',String(eventVersion));tp5Bump_();
   tp5Audit_(actor,deleted?'ATTENDANCE_DELETE':'ATTENDANCE_EDIT',sessionId,reason+'; revision '+next.rev);
-  tp5RebuildAttendanceProjection_(sessionId);
+  tp5RebuildAttendanceProjection_(sessionId,rawEvents);
   return tp5Reply_({correction:{sessionId:sessionId,deleted:deleted,createdOut:createdOut,
     timeIn:timeIn,timeOut:timeOut,actorId:next.actorId,rev:next.rev,updatedAt:next.updatedAt},eventVersion:eventVersion});
 }
