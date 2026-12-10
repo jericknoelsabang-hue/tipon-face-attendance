@@ -159,6 +159,9 @@ window.TIPONPaygroups = (() => {
     const renderRows = (items, withActions) => items.length ? items.map(pg => {
       const operationCodes = codes(pg);
       const departments = departmentNames(pg);
+      // Older directory records can carry the Paygroup name in costCenter.
+      const paygroupName = pg.name || pg.paygroup || pg.paygroupName || pg.costCenter || '—';
+      const costCenter = pg.name || pg.paygroup || pg.paygroupName ? (pg.costCenter || '—') : '—';
       const canManage = withActions || state.user?.role === 'registrar';
       const action = '<td><div class="row-inline paygroup-row-actions">'+(canManage ? '<button type="button" class="tiny-button" data-paygroup-edit="' + esc(pg.id) + '">Edit</button><button type="button" class="tiny-button delete" data-paygroup-delete="' + esc(pg.id) + '">Delete</button>' : '—')+'</div></td>';
       const departmentView = departments.length
@@ -168,7 +171,7 @@ window.TIPONPaygroups = (() => {
         ? '<button type="button" class="tiny-button" data-paygroup-view-codes="' + esc(pg.id) + '">View</button>'
         : '—';
       return '<tr><td>' + esc(pg.coop || '—') + '</td><td>' + esc(pg.platform || '—') + '</td><td>' +
-        esc(locationsForPaygroup(pg)) + '</td><td><b>' + esc(pg.name || '—') + '</b></td><td>' + esc(pg.costCenter || '—') + '</td><td>' +
+        esc(locationsForPaygroup(pg)) + '</td><td><b>' + esc(paygroupName) + '</b></td><td>' + esc(costCenter) + '</td><td>' +
         departmentView + '</td><td>' + operationCodeView + '</td>' + action + '</tr>';
     }).join('') : '<tr><td colspan="8"><div class="empty-state">' +
       (!state.paygroupBackendReady ? 'Paygroup backend update is required. Install backend-patch/README_PAYGROUP.md and redeploy the existing Apps Script Web App.' :
