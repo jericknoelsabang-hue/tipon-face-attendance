@@ -1241,16 +1241,27 @@ function attendanceRowByKey(key){
 async function saveAttendanceCorrection(row,changes,reason,deleted=false){
  if(!canCorrectAttendance())throw Error('An approved Administrator or User session is required.');
  const sessionId=String(row.key);
- const existing=(await getAll('outbox')).find(item=>
+ let existing=(await getAll('outbox')).find(item=>
    item.type==='attendanceCorrections'&&String(item.value?.sessionId)===sessionId&&item.orgId===state.orgId);
  if(existing&&String(existing.ownerId)!==String(state.user.id))
    throw Error('Another account has an unsynchronized edit for this session. Sign in with that account to finish syncing first.');
- // A previously sent request may already be committed on the server; do not
- // silently overwrite its outbox entry while its reply may be in flight.
- if(existing?.everSent)
-   throw Error('An earlier edit is awaiting server confirmation. Use Sync Now and retry after the update appears.');
+ let latest=attendanceRowByKey(sessionId)||row;
+ if(existing?.everSent){
+   const desired={changes:changes||{},delete:!!deleted};
+   const prior={changes:existing.value?.changes||{},delete:!!existing.value?.delete};
+   const sameIntent=JSON.stringify(desired)===JSON.stringify(prior);
+   setText('attendanceEditStatus','Checking the earlier attendance edit with the central database…');
+   const retry=await TIPONSync.retryAttendanceCorrection(existing.id);
+   existing=await getOne('outbox',existing.id);
+   if(existing){
+     const detail=String(existing.error||retry?.error||'The server has not confirmed the earlier attendance edit yet.');
+     throw Error('Earlier attendance edit is still pending: '+detail.slice(0,220));
+   }
+   await loadCollections();renderTerminalLogs();renderDashboard();
+   if(sameIntent){showToast(deleted?'Attendance deletion synchronized.':'Attendance correction synchronized.','success');$('attendanceEditDialog')?.close();return;}
+   latest=attendanceRowByKey(sessionId)||latest;
+ }
  let queued=existing;
- const latest=attendanceRowByKey(sessionId)||row;
  const events=state.punches.filter(p=>(latest.eventIds||row.eventIds||[]).includes(p.id));
  if(!events.length)throw Error('Attendance events are not available on this device. Refresh the Attendance Logs and try again.');
  if(!latest.memberId||events.some(p=>String(p.memberId)!==String(latest.memberId)||String(p.sessionId||p.id)!==sessionId))
