@@ -10,7 +10,7 @@ let page=1;const LIMIT=10;
  */
 function summaryPaygroup(row){
  const groups=(typeof state!=='undefined'&&Array.isArray(state.paygroups)?state.paygroups:[]).filter(pg=>pg&&!pg.deleted);
- const norm=v=>String(v||'').normalize('NFKC').replace(/\\s+/g,' ').trim().toLowerCase();
+ const norm=v=>String(v||'').normalize('NFKC').replace(/\s+/g,' ').trim().toLowerCase();
  const inScope=pg=>(!row.coop||norm(pg.coop)===norm(row.coop))&&(!row.platform||norm(pg.platform)===norm(row.platform));
  let matches=[];
  const id=String(row.paygroupId||'');
@@ -89,7 +89,7 @@ function sourceRows(){
 }
 function summaryCostCenter(row){
  const groups=(typeof state!=='undefined'&&Array.isArray(state.paygroups)?state.paygroups:[]).filter(pg=>pg&&!pg.deleted);
- const clean=v=>String(v||'').normalize('NFKC').replace(/\\s+/g,' ').trim().toLowerCase();
+ const clean=v=>String(v||'').normalize('NFKC').replace(/\s+/g,' ').trim().toLowerCase();
  const centers=items=>[...new Set(items.map(pg=>String(pg.costCenter||'').trim()).filter(Boolean))];
  const id=String(row.paygroupId||'');
  if(id){const pg=groups.find(item=>String(item.id)===id);if(pg?.costCenter)return String(pg.costCenter);}
