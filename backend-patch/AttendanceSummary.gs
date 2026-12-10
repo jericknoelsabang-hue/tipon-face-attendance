@@ -48,11 +48,13 @@ function tiponSummarizePairs(records,interval=0,thresholdHours=8){
 function tp5SummaryCostCenter_(row,paygroups){
  var id=String(row.paygroupId||''),norm=function(v){return String(v||'').replace(/\\s+/g,' ').trim().toLowerCase();};
  if(id){var direct=paygroups.find(function(pg){return String(pg.id)===id;});if(direct&&direct.costCenter)return String(direct.costCenter);}
+ var name=norm(row.paygroup),legacyName=norm(row.costCenter||row.paygroupCostCenter||row.costCenterSnapshot);
+ var scopeMatch=function(pg){return (!row.coop||String(pg.coop||'')===String(row.coop))&&(!row.platform||norm(pg.platform)===norm(row.platform));};
+ var matches=name?paygroups.filter(function(pg){return scopeMatch(pg)&&norm(pg.name||pg.paygroup||pg.paygroupName)===name;}):[];
+ if(!matches.length&&legacyName)matches=paygroups.filter(function(pg){return scopeMatch(pg)&&norm(pg.name||pg.paygroup||pg.paygroupName)===legacyName;});
  var department=norm(row.department),code=norm(row.operationCode);
- if(!department||!code)return String(row.costCenter||row.paygroupCostCenter||'');
- var matches=paygroups.filter(function(pg){
-  var scope=(!row.coop||String(pg.coop||'')===String(row.coop))&&(!row.platform||norm(pg.platform)===norm(row.platform));
-  return scope&&(pg.departments||[]).some(function(x){return norm(x)===department;})&&
+ if(!matches.length&&department&&code)matches=paygroups.filter(function(pg){
+  return scopeMatch(pg)&&(pg.departments||[]).some(function(x){return norm(x)===department;})&&
    (pg.operationCodes||[]).some(function(x){return norm(x)===code;});
  });
  var centers={};matches.forEach(function(pg){var value=String(pg.costCenter||'').trim();if(value)centers[value]=true;});
