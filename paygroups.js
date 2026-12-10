@@ -347,7 +347,7 @@ window.TIPONPaygroups = (() => {
   }
   function drawTerminalChoices(title,help,choices,kind){setText('terminalOperationTitle',title);setText('terminalOperationHelp',help);const root=$('terminalOperationChoices');if(!root)throw Error('Department / Operation Code selection panel is unavailable. Refresh the Face Terminal.');root.innerHTML=choices.map(x=>'<button type="button" class="terminal-operation-button" data-choice-kind="'+kind+'" data-choice-value="'+esc(x.value)+'" '+(x.paygroupId?'data-paygroup-id="'+esc(x.paygroupId)+'" ':'')+(x.operationCode!==undefined?'data-operation-code="'+esc(x.operationCode)+'" ':'')+(x.department?'data-department-value="'+esc(x.department)+'" ':'')+'><strong>'+esc(x.label)+'</strong><small>'+esc(x.detail||'')+'</small></button>').join('');const panel=$('terminalOperationPanel');if(panel){panel.hidden=false;panel.setAttribute('aria-label',title);panel.scrollIntoView?.({block:'nearest',behavior:'smooth'});}}
   function timeInSelection(pg,operationCode='',department=''){
-    const result={paygroupId:String(pg?.id||''),paygroup:String(pg?.name||''),costCenter:String(pg?.costCenter||''),operationCode:String(operationCode||'')};
+    const result={paygroupId:String(pg?.id||''),paygroup:String(pg?.name||''),operationCode:String(operationCode||'')};
     if(department)result.department=department;
     return result;
   }
