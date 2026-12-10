@@ -840,6 +840,22 @@ window.TIPONSync=(()=>{
     priorityOperationId=String(operationId||'');
     return run();
   }
+  async function retryAttendanceCorrection(operationId){
+    await waitUntilIdle();
+    const op=await getOne('outbox',String(operationId||''));
+    if(!op||op.type!=='attendanceCorrections'||op.orgId!==state.orgId||op.ownerId!==state.user?.id)
+      return run();
+    const error=String(op.error||'');
+    const isConflict=op.errorCode==='NEEDS_REVIEW'&&/conflict|revision/i.test(error);
+    const retryable=['NETWORK','TIMEOUT','GATEWAY_OFFLINE','BUSY','RATE_LIMIT','SERVER','DEPENDENCY'].includes(String(op.errorCode||'').toUpperCase());
+    if(op.errorCode==='NEEDS_REVIEW'&&!isConflict)
+      return {ok:false,error:error||'The server rejected this earlier attendance edit. Review the Attendance Logs before editing again.',readOk:true};
+    if(retryable||isConflict||!op.errorCode){
+      delete op.error;delete op.errorCode;delete op.nextRetryAt;
+      await OrgDB.rawSave('outbox',op);
+    }
+    return run();
+  }
   async function init(){
     attach('syncNow','click',kick);attach('syncRecordsNow','click',kick);
     window.addEventListener('online',resumeSync);window.addEventListener('offline',render);document.addEventListener('visibilitychange',()=>{if(!document.hidden){attempt=0;forceCatalogRefresh=true;kick();}});
@@ -854,5 +870,5 @@ window.TIPONSync=(()=>{
    await OrgDB.rawSave('meta',{...prior,id,cursor:0,eventVersion:undefined,orgId:state.orgId});
    return run();
   }
-  return {init,start,stop,kick,render,run,checkAttendance,refreshDirectory,submitPendingNow,recoverAttendance,pauseSite,waitUntilIdle,isBusy:()=>busy,lastSuccessfulSync:()=>lastSync};
+  return {init,start,stop,kick,render,run,checkAttendance,refreshDirectory,submitPendingNow,retryAttendanceCorrection,recoverAttendance,pauseSite,waitUntilIdle,isBusy:()=>busy,lastSuccessfulSync:()=>lastSync};
 })();
