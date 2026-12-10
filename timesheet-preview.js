@@ -50,7 +50,7 @@ function tiponSummarizePairs(records,interval=0,thresholdHours=8){
  return {rows,excluded};
 }
 const summarize=tiponSummarizePairs;
-const HEADERS=['#','Member Name','Member ID','Department','OP CODE','COST CENTER','SHIFT','Regular hrs','Overtime hrs','Night diff. hrs','NDOT hrs','Tagging'];
+const HEADERS=['#','Member Name','Member ID','Department','OP CODE','Cost Center','SHIFT','Regular hrs','Overtime hrs','Night diff. hrs','NDOT hrs','Tagging'];
 const cells=(r,i)=>[i+1,r.memberName,r.memberId,r.department,r.operationCode,r.costCenter,r.shift,hrs(r.regularMinutes),hrs(r.potentialOTMinutes),hrs(r.nightMinutes),hrs(r.ndotMinutes),r.tagging];
 function sourceRows(){
  if(!state.user)return [];
