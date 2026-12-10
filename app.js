@@ -1128,20 +1128,20 @@ function fillLogFilter(id,values,placeholder){
 }
 function resolveAttendancePaygroup(row){
  const groups=(state.paygroups||[]).filter(pg=>pg&&!pg.deleted);
- const norm=value=>String(value||'').normalize('NFKC').replace(/\\s+/g,' ').trim().toLowerCase();
+ const norm=value=>String(value||'').normalize('NFKC').replace(/\s+/g,' ').trim().toLowerCase();
  const inScope=pg=>(!row.coop||norm(pg.coop)===norm(row.coop))&&(!row.platform||norm(pg.platform)===norm(row.platform));
  const includes=(values,value)=>(Array.isArray(values)?values:[]).some(item=>norm(item)===norm(value));
- let matches=[],matchedBy='';
+ let matches=[];
  const id=String(row.paygroupId||'').trim();
- if(id){matches=groups.filter(pg=>String(pg.id)===id);if(matches.length)matchedBy='id';}
+ if(id){matches=groups.filter(pg=>String(pg.id)===id);}
  const name=String(row.paygroup||row.paygroupName||'').trim();
- if(!matches.length&&name){matches=groups.filter(pg=>inScope(pg)&&norm(pg.name||pg.paygroup||pg.paygroupName)===norm(name));if(matches.length)matchedBy='name';}
+ if(!matches.length&&name){matches=groups.filter(pg=>inScope(pg)&&norm(pg.name||pg.paygroup||pg.paygroupName)===norm(name));}
  const oldCostCenter=String(row.costCenter||row.paygroupCostCenter||row.costCenterSnapshot||'').trim();
- if(!matches.length&&oldCostCenter){matches=groups.filter(pg=>inScope(pg)&&norm(pg.name||pg.paygroup||pg.paygroupName)===norm(oldCostCenter));if(matches.length)matchedBy='legacy-name';}
+ if(!matches.length&&oldCostCenter){matches=groups.filter(pg=>inScope(pg)&&norm(pg.name||pg.paygroup||pg.paygroupName)===norm(oldCostCenter));}
  const department=String(row.department||'').trim(),operationCode=String(row.operationCode||'').trim();
  if(!matches.length&&department&&operationCode){
   matches=groups.filter(pg=>inScope(pg)&&includes(pg.departments,department)&&includes(pg.operationCodes,operationCode));
-  if(matches.length)matchedBy='department-operation';
+  
  }
  const centers=[...new Set(matches.map(pg=>String(pg.costCenter||'').trim()).filter(Boolean))];
  const group=matches.length===1?matches[0]:null;
