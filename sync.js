@@ -70,7 +70,8 @@ window.TIPONSync=(()=>{
   function stop(){stopped=true;clearTimeout(timer);cachedOutbox=[];forceCatalogRefresh=false;rerunRequested=false;}
   function schedule(){clearTimeout(timer);if(stopped)return;
     const localEventsQueued=state.punches.some(p=>p.orgId===state.orgId&&!p.cloudAck&&!p.reviewStatus&&p.deviceId===state.deviceId);
-    const base=localEventsQueued?1500:2500;
+    const localOperationsQueued=localQueue().queued>0;
+    const base=localEventsQueued||localOperationsQueued?1000:2500;
     if(rerunRequested){rerunRequested=false;timer=setTimeout(run,100);return;}
     const seconds=siteFastRetry>0&&siteFastRetry<=3&&attempt===0?1800:Math.min(120000,base*2**attempt);
     timer=setTimeout(run,seconds);
