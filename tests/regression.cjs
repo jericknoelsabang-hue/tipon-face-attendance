@@ -601,10 +601,12 @@ test('Unified Attendance Logs nav and read-only timesheet estimates retain safe 
   {memberId:'TEST-2',memberName:'Other Member',timeIn:'2026-10-29T10:00:00Z',timeOut:''}
  ];
  const result=ctx.window.TIPONTimesheet.summarize(rows,15,8);
- assert.equal(result.rows.length,1);
- assert.equal(result.rows[0].minutes,555);
- assert.equal(result.rows[0].roundedMinutes,555);
- assert.equal(result.rows[0].potentialOTMinutes,75);
+ assert.equal(result.rows.length,2);
+ assert.equal(result.rows[0].minutes,300);
+ assert.equal(result.rows[1].minutes,255);
+ assert.equal(result.rows[1].potentialOTMinutes,75);
+ assert.equal(result.rows[0].tagging,"Per Hour");
+ assert.equal(result.rows[1].regularMinutes,180);
  assert.equal(result.excluded,1);
  assert.doesNotMatch(source('timesheet-preview.js'),/rawSave|saveOne|replaceDB|deleteOne/);
 });
@@ -2354,3 +2356,4 @@ test('Frontend shell and release manifest use the same current version',()=>{
  assert.ok(html.includes('app.js?v='+assetVersion));
  assert.ok(sw.includes("const VERSION='"+release.version+"'"));
 });
+

@@ -1,5 +1,6 @@
 {
   "app": "TIPON Face Attendance",
-  "version": "5.5.141",
-  "label": "Improves cross-device directory refresh and aligns frontend release assets."
+  "version": "5.5.142",
+  "label": "Adds per-pair attendance Summary with regular, overtime, night hours and daily tagging."
 }
+

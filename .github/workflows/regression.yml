@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: "22"
       - name: Run regression tests
-        run: node --test tests/regression.cjs
+        run: node --test tests/regression.cjs tests/summary.cjs
       - name: Check JavaScript syntax
         shell: bash
         run: |
@@ -29,3 +29,4 @@ jobs:
           for file in *.js; do
             node --check "$file"
           done
+
