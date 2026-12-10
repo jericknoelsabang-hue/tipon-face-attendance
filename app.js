@@ -1126,6 +1126,31 @@ function fillLogFilter(id,values,placeholder){
  if(unique.includes(old))el.value=old;
  if(id==='terminalLogPlatform')TIPONPlatforms.fillScoped('terminalLogCoop','terminalLogPlatform',el.value);
 }
+function resolveAttendancePaygroup(row){
+ const groups=(state.paygroups||[]).filter(pg=>pg&&!pg.deleted);
+ const norm=value=>String(value||'').normalize('NFKC').replace(/\\s+/g,' ').trim().toLowerCase();
+ const inScope=pg=>(!row.coop||norm(pg.coop)===norm(row.coop))&&(!row.platform||norm(pg.platform)===norm(row.platform));
+ const includes=(values,value)=>(Array.isArray(values)?values:[]).some(item=>norm(item)===norm(value));
+ let matches=[],matchedBy='';
+ const id=String(row.paygroupId||'').trim();
+ if(id){matches=groups.filter(pg=>String(pg.id)===id);if(matches.length)matchedBy='id';}
+ const name=String(row.paygroup||row.paygroupName||'').trim();
+ if(!matches.length&&name){matches=groups.filter(pg=>inScope(pg)&&norm(pg.name||pg.paygroup||pg.paygroupName)===norm(name));if(matches.length)matchedBy='name';}
+ const oldCostCenter=String(row.costCenter||row.paygroupCostCenter||row.costCenterSnapshot||'').trim();
+ if(!matches.length&&oldCostCenter){matches=groups.filter(pg=>inScope(pg)&&norm(pg.name||pg.paygroup||pg.paygroupName)===norm(oldCostCenter));if(matches.length)matchedBy='legacy-name';}
+ const department=String(row.department||'').trim(),operationCode=String(row.operationCode||'').trim();
+ if(!matches.length&&department&&operationCode){
+  matches=groups.filter(pg=>inScope(pg)&&includes(pg.departments,department)&&includes(pg.operationCodes,operationCode));
+  if(matches.length)matchedBy='department-operation';
+ }
+ const centers=[...new Set(matches.map(pg=>String(pg.costCenter||'').trim()).filter(Boolean))];
+ const group=matches.length===1?matches[0]:null;
+ const groupName=group?String(group.name||group.paygroup||group.paygroupName||''):name;
+ const knownNames=new Set(groups.map(pg=>norm(pg.name||pg.paygroup||pg.paygroupName)).filter(Boolean));
+ const rawCostCenter=oldCostCenter&&!knownNames.has(norm(oldCostCenter))?oldCostCenter:'';
+ const costCenter=group?.costCenter||((centers.length===1)?centers[0]:'')||rawCostCenter;
+ return {...row,paygroupId:id||(group?String(group.id):''),paygroup:groupName,costCenter:String(costCenter||'')};
+}
 function projectTerminalLogEvents(events){
  const sessions=new Map(),rows=[],seenIds=new Set();
  for(const event of [...events].filter(e=>e&&!e.deleted).sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp)||String(a.id).localeCompare(String(b.id)))){
@@ -1145,7 +1170,7 @@ function projectTerminalLogEvents(events){
     timeIn:firstIn?.timestamp||'',timeOut:lastOut?.timestamp||'',eventIds:list.map(event=>event.id),projectionIssue:String(error?.message||'Conflicting attendance events in this session.')});
   }
  }
- return rows.sort((a,b)=>Date.parse(a.timeIn||a.timeOut)-Date.parse(b.timeIn||b.timeOut)||String(a.key).localeCompare(String(b.key)));
+ return rows.map(resolveAttendancePaygroup).sort((a,b)=>Date.parse(a.timeIn||a.timeOut)-Date.parse(b.timeIn||b.timeOut)||String(a.key).localeCompare(String(b.key)));
 }
 function filteredTerminalLogRows(){
  const filters=readSharedAttendanceFilters('logs');
@@ -1218,7 +1243,7 @@ function renderTerminalLogs(){
     row.timeIn?TIPONCore.phStamp(row.timeIn).slice(-8):'—',
     row.timeOut?TIPONCore.phStamp(row.timeOut).slice(-8):'—',
     row.timeOut?TIPONCore.phStamp(row.timeOut).slice(0,10):'—',
-    row.coop||'—',row.platform||'—',location,row.costCenter||row.paygroupCostCenter||row.costCenterSnapshot||'—',row.paygroup||'—',row.operationCode||'—',row.department||'—'
+    row.coop||'—',row.platform||'—',location,row.paygroup||'—',row.costCenter||'—',row.operationCode||'—',row.department||'—'
    ];
    return '<tr>'+data.map(value=>'<td>'+esc(value)+'</td>').join('')+'<td>'+action+'</td></tr>';
   }).join(''):'<tr><td colspan="13"><div class="empty-state">No records are available in this view. Try Reset Filters or Refresh. Stored records will not be erased.</div></td></tr>';
@@ -1675,7 +1700,7 @@ async function recordRecognizedFace(member,faceDistance,faceEvidence){
   // One bounded preflight was already attempted; a second full sync would
   // delay every punch. The server still checks queued records for duplicates.
   const punch={id:uuid(),orgId:state.orgId,siteRev:site.rev||0,deviceId:state.deviceId,timestamp:stamp.toISOString(),day:todayPH(stamp),type:tx.type,
-    memberId:member.id,memberName:member.name,coop:member.coop,platform:site.platform,paygroupId:paygroupSelection.paygroupId,paygroup:paygroupSelection.paygroup,operationCode:paygroupSelection.operationCode,department:paygroupSelection.department,recordedById:state.user.id,siteId:site.id,siteName:site.name,requiresSessionResolution:needsSessionResolution,
+    memberId:member.id,memberName:member.name,coop:member.coop,platform:site.platform,paygroupId:paygroupSelection.paygroupId,paygroup:paygroupSelection.paygroup,costCenter:String((state.paygroups||[]).find(pg=>String(pg.id)===String(paygroupSelection.paygroupId))?.costCenter||''),operationCode:paygroupSelection.operationCode,department:paygroupSelection.department,recordedById:state.user.id,siteId:site.id,siteName:site.name,requiresSessionResolution:needsSessionResolution,
     siteLat:site.lat,siteLng:site.lng,radius:Number(site.radius)||150,lat:gps.latitude,lng:gps.longitude,
     accuracy:gps.accuracy,distance,faceDistance,performedBy:state.user.username||state.user.name};
   await commitPunch(punch,mode);state.scanRetryAt=0;state.scanRetryCount=0;TIPONAuth?.touchActivity?.();await loadCollections();renderTerminal();renderTerminalLogs();renderDashboard();
