@@ -274,7 +274,6 @@ window.TIPONPaygroups = (() => {
         throw Error('You may add or edit Paygroups only within your approved Cooperative and Business Platform.');
       const name = String($('paygroupName').value || '').trim().normalize('NFKC').replace(/\s+/g, ' ');
       const costCenter = String($('paygroupCostCenter').value || '').trim().normalize('NFKC').replace(/\s+/g, ' ');
-      const costCenter = String($('paygroupCostCenter').value || '').trim().normalize('NFKC').replace(/\s+/g, ' ');
       const hasDepartments = $('paygroupHasDepartments').value === 'yes';
       const hasCodes = $('paygroupHasOperationCodes').value === 'yes';
       const departments = hasDepartments ? [...dialogDepartments] : [];
