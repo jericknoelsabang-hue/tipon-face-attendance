@@ -8,6 +8,23 @@ let page=1;const LIMIT=10;
  * Exact elapsed time, no automatic break deduction. Regular cap: 8 hours/day.
  * Night window: 22:00–06:00 Asia/Manila. ND and NDOT are subsets of regular/OT.
  */
+function summaryPaygroup(row){
+ const groups=(typeof state!=='undefined'&&Array.isArray(state.paygroups)?state.paygroups:[]).filter(pg=>pg&&!pg.deleted);
+ const norm=v=>String(v||'').normalize('NFKC').replace(/\\s+/g,' ').trim().toLowerCase();
+ const inScope=pg=>(!row.coop||norm(pg.coop)===norm(row.coop))&&(!row.platform||norm(pg.platform)===norm(row.platform));
+ let matches=[];
+ const id=String(row.paygroupId||'');
+ if(id)matches=groups.filter(pg=>String(pg.id)===id);
+ const name=String(row.paygroup||row.paygroupName||'').trim();
+ if(!matches.length&&name)matches=groups.filter(pg=>inScope(pg)&&norm(pg.name||pg.paygroup||pg.paygroupName)===norm(name));
+ if(!matches.length&&row.department&&row.operationCode){
+  const department=norm(row.department),code=norm(row.operationCode);
+  matches=groups.filter(pg=>inScope(pg)&&(pg.departments||[]).some(v=>norm(v)===department)&&
+   (pg.operationCodes||[]).some(v=>norm(v)===code));
+ }
+ const names=[...new Set(matches.map(pg=>String(pg.name||pg.paygroup||pg.paygroupName||'').trim()).filter(Boolean))];
+ return names.length===1?names[0]:name;
+}
 function tiponSummarizePairs(records,interval=0,thresholdHours=8){
  const groups=new Map(),seen=new Set();let excluded=0;
  const limit=(Number(thresholdHours)>0?Number(thresholdHours):8)*60;
@@ -41,7 +58,7 @@ function tiponSummarizePairs(records,interval=0,thresholdHours=8){
    rows.push({...r,memberName:String(r.memberName||'Name unavailable'),minutes,roundedMinutes:minutes,
     regularMinutes,potentialOTMinutes:otMinutes,nightMinutes:night(r.a,split),ndotMinutes:night(split,r.b),
     sessions:valid.length,tagging:valid.length>1?'Per Hour':'Per Day',
-    shift:String(r.shift||ph(r.a)+' – '+ph(r.b)),department:String(r.department||''),
+    shift:String(r.shift||ph(r.a)+' – '+ph(r.b)),paygroup:summaryPaygroup(r),department:String(r.department||''),
     operationCode:String(r.operationCode||''),costCenter:summaryCostCenter(r)});
    used+=minutes;
   }
@@ -50,8 +67,8 @@ function tiponSummarizePairs(records,interval=0,thresholdHours=8){
  return {rows,excluded};
 }
 const summarize=tiponSummarizePairs;
-const HEADERS=['#','Member Name','Member ID','Department','OP CODE','Cost Center','SHIFT','Regular hrs','Overtime hrs','Night diff. hrs','NDOT hrs','Tagging'];
-const cells=(r,i)=>[i+1,r.memberName,r.memberId,r.department,r.operationCode,r.costCenter,r.shift,hrs(r.regularMinutes),hrs(r.potentialOTMinutes),hrs(r.nightMinutes),hrs(r.ndotMinutes),r.tagging];
+const HEADERS=['#','Member Name','Member ID','Paygroup','OP CODE','Cost Center','SHIFT','Regular hrs','Overtime hrs','Night diff. hrs','NDOT hrs','Tagging'];
+const cells=(r,i)=>[i+1,r.memberName,r.memberId,r.paygroup,r.operationCode,r.costCenter,r.shift,hrs(r.regularMinutes),hrs(r.potentialOTMinutes),hrs(r.nightMinutes),hrs(r.ndotMinutes),r.tagging];
 function sourceRows(){
  if(!state.user)return [];
  const from=$('timesheetFrom')?.value||'',to=$('timesheetTo')?.value||'',q=String($('timesheetSearch')?.value||'').trim().toLowerCase();
