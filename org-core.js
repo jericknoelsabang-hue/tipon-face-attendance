@@ -115,7 +115,7 @@
       // Keep the projection readable when older/offline devices uploaded the
       // same direction twice under one session ID. Preserve every event ID so
       // an administrator correction can reconcile the complete session.
-      if(e.type==='IN'){const prev=Date.parse(r.timeIn),next=Date.parse(e.timestamp);r.timeIn=!r.timeIn||!Number.isFinite(prev)||Number.isFinite(next)&&next<prev?e.timestamp:r.timeIn;if(!r.paygroupId){r.paygroupId=String(e.paygroupId||'');r.paygroup=String(e.paygroup||'');r.costCenter=String(e.costCenter||'');r.operationCode=String(e.operationCode||'');r.department=String(e.department||'');}}
+      if(e.type==='IN'){const prev=Date.parse(r.timeIn),next=Date.parse(e.timestamp);r.timeIn=!r.timeIn||!Number.isFinite(prev)||Number.isFinite(next)&&next<prev?e.timestamp:r.timeIn;if(!r.paygroupId&&!r.paygroup){r.paygroupId=String(e.paygroupId||'');r.paygroup=String(e.paygroup||'');r.costCenter=String(e.costCenter||'');r.operationCode=String(e.operationCode||'');r.department=String(e.department||'');}}
       else if(e.type==='OUT'){const prev=Date.parse(r.timeOut),next=Date.parse(e.timestamp);r.timeOut=!r.timeOut||!Number.isFinite(prev)||Number.isFinite(next)&&next>prev?e.timestamp:r.timeOut;}
       else return;
       r.eventIds.push(e.id);m.set(key,r);
