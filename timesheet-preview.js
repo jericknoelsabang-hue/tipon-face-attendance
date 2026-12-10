@@ -42,7 +42,7 @@ function tiponSummarizePairs(records,interval=0,thresholdHours=8){
     regularMinutes,potentialOTMinutes:otMinutes,nightMinutes:night(r.a,split),ndotMinutes:night(split,r.b),
     sessions:valid.length,tagging:valid.length>1?'Per Hour':'Per Day',
     shift:String(r.shift||ph(r.a)+' – '+ph(r.b)),department:String(r.department||''),
-    operationCode:String(r.operationCode||''),costCenter:String(r.costCenter||'')});
+    operationCode:String(r.operationCode||''),costCenter:summaryCostCenter(r)});
    used+=minutes;
   }
  }
@@ -69,6 +69,24 @@ function sourceRows(){
   const name=attendanceMemberName(r,names);
   return !q||[name,r.memberName,r.memberId,memberNumberFor(r.memberId)].join(' ').toLowerCase().includes(q);
  }).map(r=>({...r,memberKey:r.memberId,memberName:attendanceMemberName(r,names),memberId:memberNumberFor(r.memberId)}));
+}
+function summaryCostCenter(row){
+ const groups=(state.paygroups||[]).filter(pg=>pg&&!pg.deleted);
+ const clean=v=>TIPONOrgCore.platformKey(String(v||''));
+ const centers=items=>[...new Set(items.map(pg=>String(pg.costCenter||'').trim()).filter(Boolean))];
+ const id=String(row.paygroupId||'');
+ if(id){const pg=groups.find(item=>String(item.id)===id);if(pg?.costCenter)return String(pg.costCenter);}
+ const department=clean(row.department),operationCode=clean(row.operationCode);
+ if(!department||!operationCode)return String(row.costCenter||row.paygroupCostCenter||'');
+ const matches=groups.filter(pg=>{
+  const inScope=(!row.coop||String(pg.coop||'')===String(row.coop))&&
+   (!row.platform||clean(pg.platform)===clean(row.platform));
+  const hasDepartment=(pg.departments||[]).some(value=>clean(value)===department);
+  const hasOperationCode=(pg.operationCodes||[]).some(value=>clean(value)===operationCode);
+  return inScope&&hasDepartment&&hasOperationCode;
+ });
+ const values=centers(matches);
+ return values.length===1?values[0]:String(row.costCenter||row.paygroupCostCenter||'');
 }
 function current(){return summarize(sourceRows(),0,8);}
 function render(){
