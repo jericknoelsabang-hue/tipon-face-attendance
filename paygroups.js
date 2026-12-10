@@ -168,7 +168,7 @@ window.TIPONPaygroups = (() => {
         ? '<button type="button" class="tiny-button" data-paygroup-view-codes="' + esc(pg.id) + '">View</button>'
         : '—';
       return '<tr><td>' + esc(pg.coop || '—') + '</td><td>' + esc(pg.platform || '—') + '</td><td>' +
-        esc(locationsForPaygroup(pg)) + '</td><td>' + esc(pg.costCenter || '—') + '</td><td><b>' + esc(pg.name || '—') + '</b></td><td>' +
+        esc(locationsForPaygroup(pg)) + '</td><td><b>' + esc(pg.name || '—') + '</b></td><td>' + esc(pg.costCenter || '—') + '</td><td>' +
         departmentView + '</td><td>' + operationCodeView + '</td>' + action + '</tr>';
     }).join('') : '<tr><td colspan="8"><div class="empty-state">' +
       (!state.paygroupBackendReady ? 'Paygroup backend update is required. Install backend-patch/README_PAYGROUP.md and redeploy the existing Apps Script Web App.' :
@@ -282,7 +282,6 @@ window.TIPONPaygroups = (() => {
           !TIPONPlatforms.optionsForCoop(coop).some(value => norm(value) === norm(platform)))
         throw Error('Select a valid Cooperative and its Business Platform.');
       if (name.length < 2 || name.length > 80) throw Error('Paygroup must be between 2 and 80 characters.');
-      if (!costCenter || costCenter.length > 80) throw Error('Enter the Cost Center for this Paygroup (maximum 80 characters).');
       if (!costCenter || costCenter.length > 80) throw Error('Enter the Cost Center for this Paygroup (maximum 80 characters).');
       if (hasDepartments && !departments.length) throw Error('Add at least one Department or select No.');
       if (hasCodes && !operationCodes.length) throw Error('Add at least one Operation Code or select No.');
