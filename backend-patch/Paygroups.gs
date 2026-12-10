@@ -114,6 +114,7 @@ function tp5InheritTimeOutPaygroup_(event,pendingEvents){
   event.paygroup=source.paygroup||'';
   event.operationCode=source.operationCode||'';
   event.department=source.department||'';
+  event.costCenter=source.costCenter||'';
   return event;
 }
 function tp5ApplyAttendancePaygroup_(event,member,site,pendingEvents){
