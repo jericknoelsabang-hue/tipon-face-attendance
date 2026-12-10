@@ -160,8 +160,8 @@ window.TIPONPaygroups = (() => {
       const operationCodes = codes(pg);
       const departments = departmentNames(pg);
       // Older directory records can carry the Paygroup name in costCenter.
-      const paygroupName = pg.name || pg.paygroup || pg.paygroupName || pg.costCenter || '—';
-      const costCenter = pg.name || pg.paygroup || pg.paygroupName ? (pg.costCenter || '—') : '—';
+      const paygroupName = pg.name || pg.paygroup || pg.paygroupName || '—';
+      const costCenter = pg.costCenter || '—';
       const canManage = withActions || state.user?.role === 'registrar';
       const action = '<td><div class="row-inline paygroup-row-actions">'+(canManage ? '<button type="button" class="tiny-button" data-paygroup-edit="' + esc(pg.id) + '">Edit</button><button type="button" class="tiny-button delete" data-paygroup-delete="' + esc(pg.id) + '">Delete</button>' : '—')+'</div></td>';
       const departmentView = departments.length
