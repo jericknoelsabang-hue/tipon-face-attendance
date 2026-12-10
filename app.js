@@ -1275,16 +1275,25 @@ async function saveAttendanceCorrection(row,changes,reason,deleted=false){
    const desired={changes:changes||{},delete:!!deleted};
    const prior={changes:existing.value?.changes||{},delete:!!existing.value?.delete};
    const sameIntent=JSON.stringify(desired)===JSON.stringify(prior);
-   setText('attendanceEditStatus','Checking the earlier attendance edit with the central database…');
-   const retry=await TIPONSync.retryAttendanceCorrection(existing.id);
-   existing=await getOne('outbox',existing.id);
-   if(existing){
-     const detail=String(existing.error||retry?.error||'The server has not confirmed the earlier attendance edit yet.');
-     throw Error('Earlier attendance edit is still pending: '+detail.slice(0,220));
+   const detail=String(existing.error||'');
+   const definitivelyRejected=existing.errorCode==='NEEDS_REVIEW'&&!!detail;
+   if(definitivelyRejected){
+     if(sameIntent)throw Error('The earlier edit was rejected by the server: '+detail.slice(0,180)+' Adjust the time, then save again.');
+     // A confirmed validation rejection did not change the central ledger.
+     // Replace the rejected payload using its original server revision.
+     latest=attendanceRowByKey(sessionId)||latest;
+   }else{
+     setText('attendanceEditStatus','Checking the earlier attendance edit with the central database…');
+     const retry=await TIPONSync.retryAttendanceCorrection(existing.id);
+     existing=await getOne('outbox',existing.id);
+     if(existing){
+       const pendingDetail=String(existing.error||retry?.error||'The server has not confirmed the earlier attendance edit yet.');
+       throw Error('Earlier attendance edit is still pending: '+pendingDetail.slice(0,220));
+     }
+     await loadCollections();renderTerminalLogs();renderDashboard();
+     if(sameIntent){showToast(deleted?'Attendance deletion synchronized.':'Attendance correction synchronized.','success');$('attendanceEditDialog')?.close();return;}
+     latest=attendanceRowByKey(sessionId)||latest;
    }
-   await loadCollections();renderTerminalLogs();renderDashboard();
-   if(sameIntent){showToast(deleted?'Attendance deletion synchronized.':'Attendance correction synchronized.','success');$('attendanceEditDialog')?.close();return;}
-   latest=attendanceRowByKey(sessionId)||latest;
  }
  let queued=existing;
  const events=state.punches.filter(p=>(latest.eventIds||row.eventIds||[]).includes(p.id));
@@ -1298,7 +1307,7 @@ async function saveAttendanceCorrection(row,changes,reason,deleted=false){
    reason:String(reason||'').trim(),original:previous||{timeIn:latest.timeIn||'',timeOut:latest.timeOut||''}};
  op.baseRev=queued?Number(queued.baseRev)||0:Number(latest.correctionRev)||0;
  op.orgId=state.orgId;op.ownerId=state.user.id;
- delete op.error;delete op.errorCode;
+ delete op.error;delete op.errorCode;delete op.nextRetryAt;delete op.retryCount;
  await new Promise((resolve,reject)=>{
   const tx=db.transaction(['punches','outbox'],'readwrite'),store=tx.objectStore('punches');
   for(const original of events){
