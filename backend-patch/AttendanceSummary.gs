@@ -46,7 +46,7 @@ function tiponSummarizePairs(records,interval=0,thresholdHours=8){
 
 // Called only after the existing router has authenticated the actor.
 function tp5SummaryCostCenter_(row,paygroups){
- var id=String(row.paygroupId||''),norm=function(v){return String(v||'').replace(/\\s+/g,' ').trim().toLowerCase();};
+ var id=String(row.paygroupId||''),norm=function(v){return String(v||'').replace(/\s+/g,' ').trim().toLowerCase();};
  if(id){var direct=paygroups.find(function(pg){return String(pg.id)===id;});if(direct&&direct.costCenter)return String(direct.costCenter);}
  var name=norm(row.paygroup),legacyName=norm(row.costCenter||row.paygroupCostCenter||row.costCenterSnapshot);
  var scopeMatch=function(pg){return (!row.coop||String(pg.coop||'')===String(row.coop))&&(!row.platform||norm(pg.platform)===norm(row.platform));};
@@ -59,7 +59,10 @@ function tp5SummaryCostCenter_(row,paygroups){
  });
  var centers={};matches.forEach(function(pg){var value=String(pg.costCenter||'').trim();if(value)centers[value]=true;});
  var values=Object.keys(centers);
- return values.length===1?values[0]:String(row.costCenter||row.paygroupCostCenter||'');
+ if(values.length===1)return values[0];
+ var raw=String(row.costCenter||row.paygroupCostCenter||'');
+ var rawIsPaygroup=raw&&paygroups.some(function(pg){return norm(pg.name||pg.paygroup||pg.paygroupName)===norm(raw);});
+ return rawIsPaygroup?'':raw;
 }
 
 function tp5AttendanceSummary_(actor,q){
@@ -67,7 +70,7 @@ function tp5AttendanceSummary_(actor,q){
  var members=new Map(tp5Read_('members').map(function(m){return [String(m.id),m];}));
  var events=tp5ApplyAttendanceCorrections_(tp5AllEvents_()).filter(function(e){return !e.deleted&&e.reviewStatus!=='rejected'&&(actor.role==='admin'||TIPONOrgCore.inScope(actor,e));});
  var paygroups=tp5Read_('paygroups').filter(function(pg){return !pg.deleted;});
- var sessions=TIPONOrgCore.project(events).map(function(r){var m=members.get(String(r.memberId));return Object.assign({},r,{paygroupCostCenter:tp5SummaryCostCenter_(r,paygroups),memberKey:r.memberId,memberId:m&&m.memberNumber||r.memberId,memberName:m&&m.name||r.memberName});});
+ var sessions=TIPONOrgCore.project(events).map(function(r){var m=members.get(String(r.memberId)),costCenter=tp5SummaryCostCenter_(r,paygroups);return Object.assign({},r,{costCenter:costCenter,paygroupCostCenter:costCenter,memberKey:r.memberId,memberId:m&&m.memberNumber||r.memberId,memberName:m&&m.name||r.memberName});});
  var data=tiponSummarizePairs(sessions,0,8),from=String(q.from||''),to=String(q.to||'');
  tp5Must_((!from||/^\d{4}-\d{2}-\d{2}$/.test(from))&&(!to||/^\d{4}-\d{2}-\d{2}$/.test(to))&&!(from&&to&&to<from),'Select a valid date range.');
  data.rows=data.rows.filter(function(r){return (!from||r.day>=from)&&(!to||r.day<=to);});
