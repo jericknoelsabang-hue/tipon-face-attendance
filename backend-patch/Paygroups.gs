@@ -81,7 +81,7 @@ function tp5ValidateTimeInPaygroup_(member,site,event){
   else tp5Must_(!department,'This Paygroup has no configured Department.','VALIDATION');
   if(codes.length)tp5Must_(codes.map(tp5PGKey_).indexOf(tp5PGKey_(code))>=0,'Select a valid Operation Code for this Paygroup.','VALIDATION');
   else tp5Must_(!code,'This Paygroup does not use an Operation Code.','VALIDATION');
-  return {paygroupId:id,paygroup:pg.name,operationCode:code,department:department};
+  return {paygroupId:id,paygroup:pg.name,costCenter:pg.costCenter||'',operationCode:code,department:department};
 }
 function tp5InheritTimeOutPaygroup_(event,pendingEvents){
   tp5Must_(event&&event.type==='OUT'&&event.memberId,'A valid Time Out event is required.','VALIDATION');
@@ -124,6 +124,7 @@ function tp5ApplyAttendancePaygroup_(event,member,site,pendingEvents){
     event.paygroup=selected.paygroup;
     event.operationCode=selected.operationCode;
     event.department=selected.department;
+    event.costCenter=selected.costCenter;
   }else if(event.type==='OUT'){
     tp5InheritTimeOutPaygroup_(event,pendingEvents);
   }else{
