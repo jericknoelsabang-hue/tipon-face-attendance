@@ -71,7 +71,7 @@ function sourceRows(){
  }).map(r=>({...r,memberKey:r.memberId,memberName:attendanceMemberName(r,names),memberId:memberNumberFor(r.memberId)}));
 }
 function summaryCostCenter(row){
- const groups=(state.paygroups||[]).filter(pg=>pg&&!pg.deleted);
+ const groups=(typeof state!=='undefined'&&Array.isArray(state.paygroups)?state.paygroups:[]).filter(pg=>pg&&!pg.deleted);
  const clean=v=>TIPONOrgCore.platformKey(String(v||''));
  const centers=items=>[...new Set(items.map(pg=>String(pg.costCenter||'').trim()).filter(Boolean))];
  const id=String(row.paygroupId||'');
