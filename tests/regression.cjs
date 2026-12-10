@@ -584,7 +584,8 @@ test('Unified Attendance Logs nav and read-only timesheet estimates retain safe 
  assert.doesNotMatch(html,/id="timesheetRound"/);
  assert.doesNotMatch(html,/id="timesheetOT"/);
  assert.doesNotMatch(source('auth.js'),/await showPage\('dashboard'\)/);
- assert.match(html,/<th>Work Location<\/th><th>Paygroup<\/th><th>Cost Center<\/th><th>Operation Code<\/th><th>Department<\/th><th>Actions<\/th>/);\n assert.match(html,/<th>Member ID<\/th><th>Paygroup<\/th><th>OP CODE<\/th>/);
+ assert.match(html,/<th>Work Location<\/th><th>Paygroup<\/th><th>Cost Center<\/th><th>Operation Code<\/th><th>Department<\/th><th>Actions<\/th>/);
+ assert.match(html,/<th>Member ID<\/th><th>Paygroup<\/th><th>OP CODE<\/th>/);
  assert.match(org,/if\(page==='records'\)page='terminalLogs'/);
  assert.match(sync,/async function recoverAttendance\(\)/);
  const segment=sync.slice(sync.indexOf('async function recoverAttendance()'),sync.indexOf('return {init,start,stop,kick',sync.indexOf('async function recoverAttendance()')));
