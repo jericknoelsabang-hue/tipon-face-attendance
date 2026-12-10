@@ -114,6 +114,7 @@ window.TIPONSync=(()=>{
     return {...base,sessionId:String(p.sessionId||base.sessionId||''),
       paygroupId:String(p.paygroupId??base.paygroupId??''),
       paygroup:String(p.paygroup??base.paygroup??''),
+      costCenter:String(p.costCenter??base.costCenter??''),
       operationCode:String(p.operationCode??base.operationCode??''),
       department:String(p.department??base.department??'')};
   };
@@ -594,7 +595,7 @@ window.TIPONSync=(()=>{
     const faceCount=scoped.filter(m=>!m.deleted&&m.active!==false&&m.template).length;
     const pendingSites=outbox.some(op=>op.orgId===state.orgId&&op.ownerId===state.user.id&&op.type==='sites'&&!['NEEDS_REVIEW','FORBIDDEN','CONFLICT'].includes(op.errorCode));
     const lastFull=Number(known?.refreshedAt)||0;
-    const ttl=(state.page==='sites'||state.page==='adminSites')?3000:5000;
+    const ttl=(state.page==='sites'||state.page==='adminSites')?10000:30000;
     const stillFresh=lastFull>0&&Date.now()>=lastFull&&Date.now()-lastFull<ttl;
     // Member counts alone cannot prove that all Work Locations were loaded.
     // Reconcile real site IDs/count and periodically download the *scoped*
@@ -823,8 +824,14 @@ window.TIPONSync=(()=>{
   // then explicitly submit the NEW operation rather than returning BUSY.
   async function refreshDirectory(){
     if(!navigator.onLine)throw Error('Connect to the internet to refresh Work Locations.');
-    await waitUntilIdle();
     forceCatalogRefresh=true;
+    if(document.hidden){
+      // A mutation may already be confirmed by Apps Script while this tab is
+      // backgrounded. Defer only the directory read; refresh immediately when
+      // the user returns instead of showing a false save failure.
+      return {ok:true,readOk:true,deferred:true};
+    }
+    await waitUntilIdle();
     return run();
   }
   async function submitPendingNow(operationId=''){
@@ -835,7 +842,7 @@ window.TIPONSync=(()=>{
   }
   async function init(){
     attach('syncNow','click',kick);attach('syncRecordsNow','click',kick);
-    window.addEventListener('online',resumeSync);window.addEventListener('offline',render);document.addEventListener('visibilitychange',()=>{if(!document.hidden)kick();});
+    window.addEventListener('online',resumeSync);window.addEventListener('offline',render);document.addEventListener('visibilitychange',()=>{if(!document.hidden){attempt=0;forceCatalogRefresh=true;kick();}});
     navigator.serviceWorker?.addEventListener('message',event=>{if(event.data?.type==='TIPON_SYNC_REQUEST')kick(false);});render();
   }
   async function recoverAttendance(){
