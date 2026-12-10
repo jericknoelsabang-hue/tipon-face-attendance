@@ -1,7 +1,5 @@
 {
   "app": "TIPON Face Attendance",
-  "version": "5.5.149",
-  "label": "Separates Paygroup and Cost Center across logs and summary."
+  "version": "5.5.150",
+  "label": "Displays Paygroup in Summary and fixes attendance correction sync."
 }
-
-
