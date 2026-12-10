@@ -584,7 +584,7 @@ test('Unified Attendance Logs nav and read-only timesheet estimates retain safe 
  assert.doesNotMatch(html,/id="timesheetRound"/);
  assert.doesNotMatch(html,/id="timesheetOT"/);
  assert.doesNotMatch(source('auth.js'),/await showPage\('dashboard'\)/);
- assert.match(html,/<th>Work Location<\/th><th>Paygroup<\/th><th>Operation Code<\/th><th>Department<\/th><th>Actions<\/th>/);
+ assert.match(html,/<th>Work Location<\/th><th>Paygroup<\/th><th>Cost Center<\/th><th>Operation Code<\/th><th>Department<\/th><th>Actions<\/th>/);\n assert.match(html,/<th>Member ID<\/th><th>Paygroup<\/th><th>OP CODE<\/th>/);
  assert.match(org,/if\(page==='records'\)page='terminalLogs'/);
  assert.match(sync,/async function recoverAttendance\(\)/);
  const segment=sync.slice(sync.indexOf('async function recoverAttendance()'),sync.indexOf('return {init,start,stop,kick',sync.indexOf('async function recoverAttendance()')));
@@ -612,7 +612,7 @@ test('Unified Attendance Logs nav and read-only timesheet estimates retain safe 
 });
 
 test('Admin and User Attendance Logs sort newest-to-oldest before pagination, respecting Manila dates and scope',()=>{
- const app=source('app.js'),start=app.indexOf('function projectTerminalLogEvents('),
+ const app=source('app.js'),start=app.indexOf('function resolveAttendancePaygroup('),
   end=app.indexOf('function canCorrectAttendance(',start);
  assert.ok(start>=0&&end>start,'shared Attendance Logs projection and sorting are available');
  const stamps=[
@@ -1252,7 +1252,7 @@ test('Scoped Work Locations reconcile across devices despite unchanged catalog v
  assert.match(src,/siteCount:seen\.sites\.size,paygroupCount:seen\.paygroups\.size,refreshedAt:Date\.now\(\)/);
  assert.match(src,/forceCatalogRefresh/);
  assert.match(src,/async function refreshDirectory\(\)/);
- assert.match(src,/const ttl=\(state\.page==='sites'\|\|state\.page==='adminSites'\)\?3000:5000/);
+ assert.match(src,/const ttl=\(state\.page==='sites'\|\|state\.page==='adminSites'\)\?10000:30000/);
  assert.match(app,/attach\('siteRefresh','click',\(\)=>refreshDirectoryView\('sites','siteRefresh'\)\)/);
  assert.match(html,/id="siteRefresh"/);
  assert.doesNotMatch(source('organization.js'),/site\.platform=allowed\[0\]/);
