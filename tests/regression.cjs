@@ -1337,10 +1337,10 @@ test('Member List shows Weekly Work Schedule after Assigned Location with saved 
  assert.match(legacy,/07:00/);
  assert.match(legacy,/16:00/);
  const unset=context.display({workSchedule:{days:[],start:'',end:''}});
- assert.match(unset,/Not set/);
+ assert.match(unset,/—/);
  assert.doesNotMatch(unset,/is-selected/);
  const disabled=context.display({workSchedule:{enabled:false,days:[1,2],start:'09:00',end:'18:00'}});
- assert.match(disabled,/Not set/);
+ assert.match(disabled,/—/);
  const safe=context.display({workSchedule:{days:[1],start:'"><script>',end:'17:00'}});
  assert.doesNotMatch(safe,/<script>/);
 });
