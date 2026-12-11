@@ -77,3 +77,8 @@ video#scanVideo,video#enrollVideo{transform:none!important}.boot-alert{padding:2
 
 /* Optional member schedule control */
 .member-work-schedule[hidden]{display:none!important}
+
+/* Summary data stays on one line and can scroll horizontally on narrow screens. */
+#timesheetPreview .table-wrap{overflow-x:auto}
+#timesheetPreview table{min-width:1850px;table-layout:auto}
+#timesheetPreview th,#timesheetPreview td{white-space:nowrap;word-break:normal;overflow-wrap:normal}

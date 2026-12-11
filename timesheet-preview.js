@@ -25,6 +25,16 @@ function summaryPaygroup(row){
  const names=[...new Set(matches.map(pg=>String(pg.name||pg.paygroup||pg.paygroupName||'').trim()).filter(Boolean))];
  return names.length===1?names[0]:name;
 }
+function memberHasWeeklySchedule(member){
+ if(!member)return false;
+ const schedule=member.workSchedule&&typeof member.workSchedule==='object'?member.workSchedule:{
+  enabled:member.workScheduleEnabled!==false,
+  days:Array.isArray(member.workDays)?member.workDays:String(member.workDays||'').split(/[,;\\s]+/).filter(Boolean),
+  start:member.workStart||'',end:member.workEnd||''
+ };
+ const days=Array.isArray(schedule.days)?schedule.days.filter(d=>d!==null&&d!==''):[];
+ return schedule.enabled!==false&&days.length>0&&!!String(schedule.start||'')&&!!String(schedule.end||'');
+}
 function tiponSummarizePairs(records,interval=0,thresholdHours=8){
  const groups=new Map(),seen=new Set();let excluded=0;
  const limit=(Number(thresholdHours)>0?Number(thresholdHours):8)*60;
@@ -57,8 +67,8 @@ function tiponSummarizePairs(records,interval=0,thresholdHours=8){
    const split=r.a+regularMinutes*60000,otMinutes=minutes-regularMinutes;
    rows.push({...r,memberName:String(r.memberName||'Name unavailable'),minutes,roundedMinutes:minutes,
     regularMinutes,potentialOTMinutes:otMinutes,nightMinutes:night(r.a,split),ndotMinutes:night(split,r.b),
-    sessions:valid.length,tagging:valid.length>1?'Per Hour':'Per Day',
-    shift:String(r.shift||ph(r.a)+' – '+ph(r.b)),paygroup:summaryPaygroup(r),department:String(r.department||''),
+    sessions:valid.length,scheduleStatus:r.hasWeeklyWorkSchedule?'With Schedule':'Without Schedule',tagging:r.hasWeeklyWorkSchedule?'—':valid.length>1?'Per Hour':'Per Day',
+    shift:ph(r.a)+' – '+ph(r.b),paygroup:summaryPaygroup(r),department:String(r.department||''),
     operationCode:String(r.operationCode||''),workOrder:String(r.workOrder||r.workOrderNumber||''),costCenter:summaryCostCenter(r)});
    used+=minutes;
   }
@@ -67,8 +77,8 @@ function tiponSummarizePairs(records,interval=0,thresholdHours=8){
  return {rows,excluded};
 }
 const summarize=tiponSummarizePairs;
-const HEADERS=['#','Paygroup','Member Name','Member ID','Department','OP CODE','Work Order','Cost Center','SHIFT','Regular hrs','Overtime hrs','Night diff. hrs','NDOT hrs','Tagging'];
-const cells=(r,i)=>[i+1,r.paygroup,r.memberName,r.memberId,r.department,r.operationCode,r.workOrder,r.costCenter,r.shift,hrs(r.regularMinutes),hrs(r.potentialOTMinutes),hrs(r.nightMinutes),hrs(r.ndotMinutes),r.tagging];
+const HEADERS=['#','Paygroup','Member Name','Member ID','Department','OP CODE','Work Order','Cost Center','SHIFT','Regular hrs','Overtime hrs','Night diff. hrs','NDOT hrs','Schedule','Tagging'];
+const cells=(r,i)=>[i+1,r.paygroup,r.memberName,r.memberId,r.department,r.operationCode,r.workOrder,r.costCenter,r.shift,hrs(r.regularMinutes),hrs(r.potentialOTMinutes),hrs(r.nightMinutes),hrs(r.ndotMinutes),r.scheduleStatus,r.tagging];
 function sourceRows(){
  if(!state.user)return [];
  const from=$('timesheetFrom')?.value||'',to=$('timesheetTo')?.value||'',q=String($('timesheetSearch')?.value||'').trim().toLowerCase();
@@ -77,6 +87,7 @@ function sourceRows(){
  if($('timesheetExport'))$('timesheetExport').disabled=!valid;
  if(!valid)throw Error('To Date cannot be earlier than From Date.');
  const names=new Map((state.members||[]).filter(m=>m&&m.id).map(m=>[String(m.id),String(m.name||'').trim()]));
+ const memberMap=new Map((state.members||[]).filter(m=>m&&m.id).map(m=>[String(m.id),m]));
  const sessions=projectTerminalLogEvents((state.punches||[]).filter(p=>!p.deleted&&p.reviewStatus!=='rejected'));
  return sessions.filter(r=>{
   if(!isAdmin()&&!TIPONOrgCore.inScope(state.user,r))return false;
@@ -85,7 +96,7 @@ function sourceRows(){
   if((from&&day<from)||(to&&day>to))return false;
   const name=attendanceMemberName(r,names);
   return !q||[name,r.memberName,r.memberId,memberNumberFor(r.memberId)].join(' ').toLowerCase().includes(q);
- }).map(r=>({...r,memberKey:r.memberId,memberName:attendanceMemberName(r,names),memberId:memberNumberFor(r.memberId)}));
+ }).map(r=>({...r,memberKey:r.memberId,memberName:attendanceMemberName(r,names),memberId:memberNumberFor(r.memberId),hasWeeklyWorkSchedule:memberHasWeeklySchedule(memberMap.get(String(r.memberId)))}));
 }
 function summaryCostCenter(row){
  const groups=(typeof state!=='undefined'&&Array.isArray(state.paygroups)?state.paygroups:[]).filter(pg=>pg&&!pg.deleted);
@@ -111,9 +122,9 @@ function render(){
  try{
   const data=current(),pages=Math.max(1,Math.ceil(data.rows.length/LIMIT));page=Math.min(pages,Math.max(1,page));const from=(page-1)*LIMIT;
   $('timesheetPageCount').textContent='Showing '+(data.rows.length?from+1:0)+'–'+Math.min(from+LIMIT,data.rows.length)+' of '+data.rows.length+' timesheet records';
-  $('timesheetRows').innerHTML=data.rows.slice(from,from+LIMIT).map((r,i)=>'<tr>'+cells(r,from+i).map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')||'<tr><td colspan="14">No completed shifts match the Summary filters.</td></tr>';
+  $('timesheetRows').innerHTML=data.rows.slice(from,from+LIMIT).map((r,i)=>'<tr>'+cells(r,from+i).map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')||'<tr><td colspan="15">No completed shifts match the Summary filters.</td></tr>';
   $('timesheetPage').textContent='Page '+page+' of '+pages;$('timesheetPrev').disabled=page<=1;$('timesheetNext').disabled=page>=pages;
- }catch(e){page=1;$('timesheetPageCount').textContent='Showing 0 timesheet records';$('timesheetRows').innerHTML='<tr><td colspan="14">'+esc(e.message||String(e))+'</td></tr>';$('timesheetPage').textContent='Page 1 of 1';$('timesheetPrev').disabled=true;$('timesheetNext').disabled=true;}
+ }catch(e){page=1;$('timesheetPageCount').textContent='Showing 0 timesheet records';$('timesheetRows').innerHTML='<tr><td colspan="15">'+esc(e.message||String(e))+'</td></tr>';$('timesheetPage').textContent='Page 1 of 1';$('timesheetPrev').disabled=true;$('timesheetNext').disabled=true;}
 }
 function exportCsv(){
  let data;try{data=current();}catch(e){showToast(e.message||String(e),'error');return;}

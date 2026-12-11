@@ -374,7 +374,7 @@ function renderMemberWorkScheduleCell(member){
   member.workSchedule:{enabled:true,days:flatDays,start:member?.workStart||'',end:member?.workEnd||''};
  const schedule=normalizeMemberWorkSchedule(raw);
  const hasSchedule=schedule.enabled!==false&&schedule.days.length>0&&!!schedule.start&&!!schedule.end;
- if(!hasSchedule)return '<div class="member-weekly-schedule not-set" aria-label="Weekly Work Schedule not set"><span class="schedule-unset">Not set</span></div>';
+ if(!hasSchedule)return '<div class="member-weekly-schedule not-set" aria-label="Weekly Work Schedule not set"><span class="schedule-unset">—</span></div>';
  const selected=MEMBER_WORK_DAYS.filter(day=>schedule.days.includes(day.value)).map(day=>day.label);
  const label='Weekly Work Schedule: '+selected.join(', ')+'. Start Time '+schedule.start+'. End Time '+schedule.end+'.';
  const week=MEMBER_WORK_DAYS.map(day=>{

@@ -1,5 +1,5 @@
 {
   "app": "TIPON Face Attendance",
-  "version": "5.5.152",
-  "label": "Optional weekly schedule and Summary fields"
+  "version": "5.5.153",
+  "label": "Schedule-aware Summary and exact shift durations"
 }

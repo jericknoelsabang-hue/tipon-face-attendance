@@ -34,8 +34,8 @@ function tiponSummarizePairs(records,interval=0,thresholdHours=8){
    const split=r.a+regularMinutes*60000,otMinutes=minutes-regularMinutes;
    rows.push({...r,memberName:String(r.memberName||'Name unavailable'),minutes,roundedMinutes:minutes,
     regularMinutes,potentialOTMinutes:otMinutes,nightMinutes:night(r.a,split),ndotMinutes:night(split,r.b),
-    sessions:valid.length,tagging:valid.length>1?'Per Hour':'Per Day',
-    shift:String(r.shift||ph(r.a)+' – '+ph(r.b)),department:String(r.department||''),workOrder:String(r.workOrder||r.workOrderNumber||''),
+    sessions:valid.length,scheduleStatus:r.hasWeeklyWorkSchedule?'With Schedule':'Without Schedule',tagging:r.hasWeeklyWorkSchedule?'—':valid.length>1?'Per Hour':'Per Day',
+    shift:ph(r.a)+' – '+ph(r.b),department:String(r.department||''),workOrder:String(r.workOrder||r.workOrderNumber||''),
     operationCode:String(r.operationCode||''),costCenter:String(r.costCenter||r.paygroupCostCenter||'')});
    used+=minutes;
   }
@@ -81,12 +81,23 @@ function tp5SummaryPaygroup_(row,paygroups){
  var values=Object.keys(names);return values.length===1?values[0]:(name?String(row.paygroup||row.paygroupName||''):'');
 }
 
+function tp5HasWeeklySchedule_(member){
+ if(!member)return false;
+ var schedule=member.workSchedule&&typeof member.workSchedule==='object'?member.workSchedule:{
+  enabled:member.workScheduleEnabled!==false,
+  days:Array.isArray(member.workDays)?member.workDays:String(member.workDays||'').split(/[,;\\s]+/).filter(Boolean),
+  start:member.workStart||'',end:member.workEnd||''
+ };
+ var days=Array.isArray(schedule.days)?schedule.days.filter(function(d){return d!==null&&d!=='';}):[];
+ return schedule.enabled!==false&&days.length>0&&!!String(schedule.start||'')&&!!String(schedule.end||'');
+}
+
 function tp5AttendanceSummary_(actor,q){
  tp5Must_(actor&&(actor.role==='admin'||actor.role==='registrar'),'Summary requires an approved Administrator or User.','FORBIDDEN');
  var members=new Map(tp5Read_('members').map(function(m){return [String(m.id),m];}));
  var events=tp5ApplyAttendanceCorrections_(tp5AllEvents_()).filter(function(e){return !e.deleted&&e.reviewStatus!=='rejected'&&(actor.role==='admin'||TIPONOrgCore.inScope(actor,e));});
  var paygroups=tp5Read_('paygroups').filter(function(pg){return !pg.deleted;});
- var sessions=TIPONOrgCore.project(events).map(function(r){var m=members.get(String(r.memberId)),paygroup=tp5SummaryPaygroup_(r,paygroups),pg=paygroups.filter(function(x){return String(x.id)===String(r.paygroupId||'');})[0],costCenter=tp5SummaryCostCenter_(r,paygroups);return Object.assign({},r,{paygroup:paygroup,department:String(r.department||pg&&pg.department||''),workOrder:String(r.workOrder||r.workOrderNumber||pg&&pg.workOrder||''),costCenter:costCenter,paygroupCostCenter:costCenter,memberKey:r.memberId,memberId:m&&m.memberNumber||r.memberId,memberName:m&&m.name||r.memberName});});
+ var sessions=TIPONOrgCore.project(events).map(function(r){var m=members.get(String(r.memberId)),paygroup=tp5SummaryPaygroup_(r,paygroups),pg=paygroups.filter(function(x){return String(x.id)===String(r.paygroupId||'');})[0],costCenter=tp5SummaryCostCenter_(r,paygroups);return Object.assign({},r,{paygroup:paygroup,department:String(r.department||pg&&pg.department||''),workOrder:String(r.workOrder||r.workOrderNumber||pg&&pg.workOrder||''),costCenter:costCenter,paygroupCostCenter:costCenter,hasWeeklyWorkSchedule:tp5HasWeeklySchedule_(m),memberKey:r.memberId,memberId:m&&m.memberNumber||r.memberId,memberName:m&&m.name||r.memberName});});
  var data=tiponSummarizePairs(sessions,0,8),from=String(q.from||''),to=String(q.to||'');
  tp5Must_((!from||/^\d{4}-\d{2}-\d{2}$/.test(from))&&(!to||/^\d{4}-\d{2}-\d{2}$/.test(to))&&!(from&&to&&to<from),'Select a valid date range.');
  data.rows=data.rows.filter(function(r){return (!from||r.day>=from)&&(!to||r.day<=to);});
