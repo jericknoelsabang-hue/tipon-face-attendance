@@ -49,6 +49,9 @@ function tp5TransferLocationIds_(coop,platform,value){
 function tp5MemberWorkScheduleV2_(value,oldValue){
   if(value===undefined)return oldValue||null;
   tp5Must_(value&&typeof value==='object'&&!Array.isArray(value),'Work Schedule is required.','VALIDATION');
+  var grace=value.grace===undefined||value.grace===null||value.grace===''?0:Number(value.grace);
+  tp5Must_(Number.isInteger(grace)&&grace>=0&&grace<=240,'Schedule grace must be between 0 and 240 minutes.','VALIDATION');
+  if(value.enabled===false)return {enabled:false,days:[],start:'',end:'',grace:grace};
   var days=Array.isArray(value.days)?value.days.map(Number):[];
   tp5Must_(days.length>=1&&days.length<=7&&days.every(function(day){
     return Number.isInteger(day)&&day>=0&&day<=6;
@@ -59,9 +62,6 @@ function tp5MemberWorkScheduleV2_(value,oldValue){
   var validTime=function(time){return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time);};
   tp5Must_(validTime(start)&&validTime(end)&&start!==end,
     'Enter valid Work Schedule start and end times.','VALIDATION');
-  var grace=value.grace===undefined||value.grace===null||value.grace===''?0:Number(value.grace);
-  tp5Must_(Number.isInteger(grace)&&grace>=0&&grace<=240,
-    'Schedule grace must be between 0 and 240 minutes.','VALIDATION');
   return {enabled:true,days:days,start:start,end:end,grace:grace};
 }
 

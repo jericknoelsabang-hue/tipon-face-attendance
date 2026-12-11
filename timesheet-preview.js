@@ -59,7 +59,7 @@ function tiponSummarizePairs(records,interval=0,thresholdHours=8){
     regularMinutes,potentialOTMinutes:otMinutes,nightMinutes:night(r.a,split),ndotMinutes:night(split,r.b),
     sessions:valid.length,tagging:valid.length>1?'Per Hour':'Per Day',
     shift:String(r.shift||ph(r.a)+' – '+ph(r.b)),paygroup:summaryPaygroup(r),department:String(r.department||''),
-    operationCode:String(r.operationCode||''),costCenter:summaryCostCenter(r)});
+    operationCode:String(r.operationCode||''),workOrder:String(r.workOrder||r.workOrderNumber||''),costCenter:summaryCostCenter(r)});
    used+=minutes;
   }
  }
@@ -67,8 +67,8 @@ function tiponSummarizePairs(records,interval=0,thresholdHours=8){
  return {rows,excluded};
 }
 const summarize=tiponSummarizePairs;
-const HEADERS=['#','Member Name','Member ID','Paygroup','OP CODE','Cost Center','SHIFT','Regular hrs','Overtime hrs','Night diff. hrs','NDOT hrs','Tagging'];
-const cells=(r,i)=>[i+1,r.memberName,r.memberId,r.paygroup,r.operationCode,r.costCenter,r.shift,hrs(r.regularMinutes),hrs(r.potentialOTMinutes),hrs(r.nightMinutes),hrs(r.ndotMinutes),r.tagging];
+const HEADERS=['#','Paygroup','Member Name','Member ID','Department','OP CODE','Work Order','Cost Center','SHIFT','Regular hrs','Overtime hrs','Night diff. hrs','NDOT hrs','Tagging'];
+const cells=(r,i)=>[i+1,r.paygroup,r.memberName,r.memberId,r.department,r.operationCode,r.workOrder,r.costCenter,r.shift,hrs(r.regularMinutes),hrs(r.potentialOTMinutes),hrs(r.nightMinutes),hrs(r.ndotMinutes),r.tagging];
 function sourceRows(){
  if(!state.user)return [];
  const from=$('timesheetFrom')?.value||'',to=$('timesheetTo')?.value||'',q=String($('timesheetSearch')?.value||'').trim().toLowerCase();
@@ -111,9 +111,9 @@ function render(){
  try{
   const data=current(),pages=Math.max(1,Math.ceil(data.rows.length/LIMIT));page=Math.min(pages,Math.max(1,page));const from=(page-1)*LIMIT;
   $('timesheetPageCount').textContent='Showing '+(data.rows.length?from+1:0)+'–'+Math.min(from+LIMIT,data.rows.length)+' of '+data.rows.length+' timesheet records';
-  $('timesheetRows').innerHTML=data.rows.slice(from,from+LIMIT).map((r,i)=>'<tr>'+cells(r,from+i).map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')||'<tr><td colspan="12">No completed shifts match the Summary filters.</td></tr>';
+  $('timesheetRows').innerHTML=data.rows.slice(from,from+LIMIT).map((r,i)=>'<tr>'+cells(r,from+i).map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')||'<tr><td colspan="14">No completed shifts match the Summary filters.</td></tr>';
   $('timesheetPage').textContent='Page '+page+' of '+pages;$('timesheetPrev').disabled=page<=1;$('timesheetNext').disabled=page>=pages;
- }catch(e){page=1;$('timesheetPageCount').textContent='Showing 0 timesheet records';$('timesheetRows').innerHTML='<tr><td colspan="12">'+esc(e.message||String(e))+'</td></tr>';$('timesheetPage').textContent='Page 1 of 1';$('timesheetPrev').disabled=true;$('timesheetNext').disabled=true;}
+ }catch(e){page=1;$('timesheetPageCount').textContent='Showing 0 timesheet records';$('timesheetRows').innerHTML='<tr><td colspan="14">'+esc(e.message||String(e))+'</td></tr>';$('timesheetPage').textContent='Page 1 of 1';$('timesheetPrev').disabled=true;$('timesheetNext').disabled=true;}
 }
 function exportCsv(){
  let data;try{data=current();}catch(e){showToast(e.message||String(e),'error');return;}

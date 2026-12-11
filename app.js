@@ -361,8 +361,9 @@ function memberNameFromFields(){
 }
 const MEMBER_WORK_DAYS=[{value:1,label:'Mon'},{value:2,label:'Tue'},{value:3,label:'Wed'},{value:4,label:'Thu'},{value:5,label:'Fri'},{value:6,label:'Sat'},{value:0,label:'Sun'}];
 function normalizeMemberWorkSchedule(value){
- const days=Array.isArray(value?.days)?[...new Set(value.days.map(Number).filter(d=>Number.isInteger(d)&&d>=0&&d<=6))].sort((a,b)=>a-b):[];
- return {enabled:value?.enabled!==false,days,start:String(value?.start||''),end:String(value?.end||''),grace:Number(value?.grace)||0};
+ const enabled=value?.enabled!==false;
+ const days=enabled&&Array.isArray(value?.days)?[...new Set(value.days.map(Number).filter(d=>Number.isInteger(d)&&d>=0&&d<=6))].sort((a,b)=>a-b):[];
+ return {enabled,days,start:enabled?String(value?.start||''):'',end:enabled?String(value?.end||''):'',grace:enabled?(Number(value?.grace)||0):0};
 }
 function renderMemberWorkScheduleCell(member){
  // Render exactly the member's saved schedule. The edit form remains the only
@@ -391,8 +392,17 @@ function fillMemberWorkSchedule(value){
  if($('memberWorkStart'))$('memberWorkStart').value=schedule.start;
  if($('memberWorkEnd'))$('memberWorkEnd').value=schedule.end;
 }
+function updateMemberWorkScheduleVisibility(clearWhenDisabled=true){
+ const enabled=$('memberHasWorkSchedule')?.value!=='no',section=$('memberWorkScheduleSection');
+ if(section)section.hidden=!enabled;
+ ['memberWorkStart','memberWorkEnd'].forEach(id=>{const input=$(id);if(input){input.required=enabled;if(!enabled&&clearWhenDisabled)input.value='';}});
+ if(!enabled&&clearWhenDisabled)document.querySelectorAll('#memberWorkDays [data-work-day]').forEach(input=>{input.checked=false;});
+}
 function readMemberWorkSchedule(){
- return {enabled:true,days:[...document.querySelectorAll('#memberWorkDays [data-work-day]:checked')].map(el=>Number(el.dataset.workDay)).sort((a,b)=>a-b),start:$('memberWorkStart')?.value||'',end:$('memberWorkEnd')?.value||'',grace:0};
+ const enabled=$('memberHasWorkSchedule')?.value!=='no';
+ return enabled
+  ?{enabled:true,days:[...document.querySelectorAll('#memberWorkDays [data-work-day]:checked')].map(el=>Number(el.dataset.workDay)).sort((a,b)=>a-b),start:$('memberWorkStart')?.value||'',end:$('memberWorkEnd')?.value||'',grace:0}
+  :{enabled:false,days:[],start:'',end:'',grace:0};
 }
 function openMemberForm(member){
  if(!canEdit())return;
@@ -402,7 +412,9 @@ function openMemberForm(member){
  state.pendingDescriptors=member?.descriptors?.map(a=>[...a])||[];
  state.consentAcknowledgedAt=member?.consentAt||null;
  $('memberForm').reset();
- fillMemberWorkSchedule(member?.workSchedule||{days:[],start:'',end:''});
+ fillMemberWorkSchedule(member?.workSchedule||{enabled:false,days:[],start:'',end:''});
+ $('memberHasWorkSchedule').value=member?(member.workSchedule?.enabled===false||!member.workSchedule?'no':'yes'):'yes';
+ updateMemberWorkScheduleVisibility(false);
  fillCoopSelect('memberCoop');
  // New enrollments start with the explicit Cooperative/BP placeholders.
  // Existing members retain their current scope while they are edited.
@@ -487,8 +499,8 @@ async function saveMemberMetadata(member,changes){
   clean.name===member.name&&clean.coop===member.coop&&
   TIPONOrgCore.platformKey(clean.platform)===TIPONOrgCore.platformKey(member.platform)&&
   clean.siteIds.length===originalIds.length&&originalIds.every(id=>clean.siteIds.includes(String(id)))&&!paygroupsChanged;
- if(!clean.workSchedule.days.length||!clean.workSchedule.start||!clean.workSchedule.end||
-    clean.workSchedule.start===clean.workSchedule.end)throw Error('Select at least one weekly work day and valid start and end times.');
+ if(clean.workSchedule.enabled&&(!clean.workSchedule.days.length||!clean.workSchedule.start||!clean.workSchedule.end||
+    clean.workSchedule.start===clean.workSchedule.end))throw Error('Select at least one weekly work day and valid start and end times.');
  if(!clean.name||!clean.coop||!TIPONPlatforms.optionsForCoop(clean.coop).some(v=>TIPONOrgCore.platformKey(v)===TIPONOrgCore.platformKey(clean.platform))||!clean.siteIds.length)throw Error('Member name, Cooperative, Business Platform and at least one Assigned Work Location are required.');
  if(clean.siteIds.length>40)throw Error('Maximum 40 Assigned Work Locations.');
  clean.paygroupIds=window.TIPONPaygroups?.validateMemberAssignment(clean.coop,clean.platform,clean.siteIds,clean.paygroupIds)||clean.paygroupIds;
@@ -568,7 +580,7 @@ async function persistMemberForm(){
  if(!memberNumber||!id||!name||!TIPONOrgCore.COOPS.includes(coop)||!TIPONPlatforms.optionsForCoop(coop).some(v=>TIPONOrgCore.platformKey(v)===TIPONOrgCore.platformKey(platform))){
    showToast('Enter Member ID, Last Name, First Name, Cooperative and its Business Platform.','error');return;
  }
- if(!workSchedule.days.length||!workSchedule.start||!workSchedule.end||workSchedule.start===workSchedule.end){
+ if(workSchedule.enabled&&(!workSchedule.days.length||!workSchedule.start||!workSchedule.end||workSchedule.start===workSchedule.end)){
    showToast('Select at least one work day and a valid start and end time.','error');return;
  }
  if(!siteIds.length){$('memberSitePicker').open=true;$('memberSiteSummary').focus();$('memberSiteSummary').setAttribute('aria-invalid','true');showToast('Select at least one Assigned Work Location.','error');return;}
@@ -2039,6 +2051,7 @@ function bindEvents(){
  document.addEventListener('fullscreenchange',()=>document.body.classList.toggle('terminal-fullscreen',!!document.fullscreenElement&&state.page==='scanner'));
  attach('addMember','click',()=>openMemberForm(null));attach('memberRows','click',handleMemberTableClick);
  attach('memberForm','submit',saveMemberForm);
+ attach('memberHasWorkSchedule','change',()=>updateMemberWorkScheduleVisibility(true));
  attach('memberCoop','change',()=>{TIPONPlatforms.fillScoped('memberCoop','memberPlatform','');fillMemberSites();});attach('memberPlatform','change',()=>fillMemberSites());attach('memberSiteChoices','change',e=>{const cb=e.target.closest('[data-member-site-option]');if(!cb)return;const option=[...$('memberSite').options].find(o=>o.value===cb.dataset.memberSiteOption);if(option)option.selected=cb.checked;updateMemberSite();});
  attach('enrollFaceButton','click',beginEnrollment);
  attach('adminSitePlaceFind','click',findUserSiteAddress);

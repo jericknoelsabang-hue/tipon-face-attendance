@@ -2,9 +2,10 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id),key=x=>TIPONOrgCore.platformKey(x||'');
-function normalizeAdminWorkSchedule(value){const days=Array.isArray(value?.days)?[...new Set(value.days.map(Number).filter(d=>Number.isInteger(d)&&d>=0&&d<=6))].sort((a,b)=>a-b):[];return {enabled:value?.enabled!==false,days,start:String(value?.start||''),end:String(value?.end||''),grace:Number(value?.grace)||0};}
+function normalizeAdminWorkSchedule(value){const enabled=value?.enabled!==false,days=enabled&&Array.isArray(value?.days)?[...new Set(value.days.map(Number).filter(d=>Number.isInteger(d)&&d>=0&&d<=6))].sort((a,b)=>a-b):[];return {enabled,days,start:enabled?String(value?.start||''):'',end:enabled?String(value?.end||''):'',grace:enabled?(Number(value?.grace)||0):0};}
+function setAdminWorkScheduleVisibility(clearWhenDisabled=true){const enabled=$('adminMemberHasWorkSchedule')?.value!=='no',section=$('adminMemberWorkScheduleSection');if(section)section.hidden=!enabled;['adminMemberWorkStart','adminMemberWorkEnd'].forEach(id=>{const input=$(id);if(input){input.required=enabled;if(!enabled&&clearWhenDisabled)input.value='';}});if(!enabled&&clearWhenDisabled)document.querySelectorAll('#adminMemberWorkDays [data-admin-work-day]').forEach(input=>{input.checked=false;});}
 function fillAdminWorkSchedule(value){const x=normalizeAdminWorkSchedule(value);const root=$('adminMemberWorkDays');if(root)root.innerHTML=[['Mon',1],['Tue',2],['Wed',3],['Thu',4],['Fri',5],['Sat',6],['Sun',0]].map(([label,day])=>'<label class="work-day-option"><input type="checkbox" data-admin-work-day="'+day+'"'+(x.days.includes(day)?' checked':'')+'/><span>'+label+'</span></label>').join('');if($('adminMemberWorkStart'))$('adminMemberWorkStart').value=x.start;if($('adminMemberWorkEnd'))$('adminMemberWorkEnd').value=x.end;}
-function readAdminWorkSchedule(){return {enabled:true,days:[...document.querySelectorAll('#adminMemberWorkDays [data-admin-work-day]:checked')].map(el=>Number(el.dataset.adminWorkDay)).sort((a,b)=>a-b),start:$('adminMemberWorkStart')?.value||'',end:$('adminMemberWorkEnd')?.value||'',grace:0};}
+function readAdminWorkSchedule(){const enabled=$('adminMemberHasWorkSchedule')?.value!=='no';return enabled?{enabled:true,days:[...document.querySelectorAll('#adminMemberWorkDays [data-admin-work-day]:checked')].map(el=>Number(el.dataset.adminWorkDay)).sort((a,b)=>a-b),start:$('adminMemberWorkStart')?.value||'',end:$('adminMemberWorkEnd')?.value||'',grace:0}:{enabled:false,days:[],start:'',end:'',grace:0};}
 
  const ids=m=>[...new Set((Array.isArray(m?.siteIds)&&m.siteIds.length?m.siteIds:[m?.siteId]).filter(Boolean).map(String))];
  let current=null;
@@ -45,7 +46,9 @@ function readAdminWorkSchedule(){return {enabled:true,days:[...document.querySel
     [...new Set([...TIPONOrgCore.COOPS,member.coop])].filter(Boolean).map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join('');
   coop.value=member.coop;
   TIPONPlatforms.fillScoped('adminMemberCoop','adminMemberPlatform',member.platform);
-  fillAdminWorkSchedule(member.workSchedule);choices(ids(member));window.TIPONPaygroups?.fillMemberPicker('admin',member.paygroupIds||[]);
+  fillAdminWorkSchedule(member.workSchedule||{enabled:false,days:[],start:'',end:''});
+  $('adminMemberHasWorkSchedule').value=member.workSchedule?.enabled===false||!member.workSchedule?'no':'yes';
+  setAdminWorkScheduleVisibility(false);choices(ids(member));window.TIPONPaygroups?.fillMemberPicker('admin',member.paygroupIds||[]);
   $('adminMemberSitePicker').open=false;
   setText('adminMemberFaceStatus',member.template&&member.active!==false
     ?'ENROLLED — face template and attendance history are preserved.'
@@ -68,7 +71,7 @@ function readAdminWorkSchedule(){return {enabled:true,days:[...document.querySel
      !TIPONPlatforms.optionsForCoop(coop).some(v=>key(v)===key(platform))){
    setText('adminMemberEditStatus','Enter a valid Full Name, Cooperative and Business Platform.');return;
   }
-  if(!workSchedule.days.length||!workSchedule.start||!workSchedule.end||workSchedule.start===workSchedule.end){setText('adminMemberEditStatus','Select at least one work day and valid start/end times.');return;}
+  if(workSchedule.enabled&&(!workSchedule.days.length||!workSchedule.start||!workSchedule.end||workSchedule.start===workSchedule.end)){setText('adminMemberEditStatus','Select at least one work day and valid start/end times.');return;}
   if(!siteIds.length){setText('adminMemberEditStatus','Select at least one Assigned Location.');return;}
   if(siteIds.length>40||siteIds.some(id=>{
    const site=state.sites.find(x=>x.id===id&&!x.deleted&&!x._pendingOp);
@@ -95,6 +98,7 @@ function readAdminWorkSchedule(){return {enabled:true,days:[...document.querySel
  document.addEventListener('DOMContentLoaded',()=>{
   $('adminMemberForm')?.addEventListener('submit',save);
   $('adminMemberDialog')?.addEventListener('close',()=>current=null);
+  $('adminMemberHasWorkSchedule')?.addEventListener('change',()=>setAdminWorkScheduleVisibility(true));
   $('adminMemberCoop')?.addEventListener('change',()=>{TIPONPlatforms.fillScoped('adminMemberCoop','adminMemberPlatform','');choices([]);});
   $('adminMemberPlatform')?.addEventListener('change',()=>choices(selected()));
   $('adminMemberSiteChoices')?.addEventListener('change',updateSummary);

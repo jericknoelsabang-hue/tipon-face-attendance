@@ -35,7 +35,7 @@ function tiponSummarizePairs(records,interval=0,thresholdHours=8){
    rows.push({...r,memberName:String(r.memberName||'Name unavailable'),minutes,roundedMinutes:minutes,
     regularMinutes,potentialOTMinutes:otMinutes,nightMinutes:night(r.a,split),ndotMinutes:night(split,r.b),
     sessions:valid.length,tagging:valid.length>1?'Per Hour':'Per Day',
-    shift:String(r.shift||ph(r.a)+' – '+ph(r.b)),department:String(r.department||''),
+    shift:String(r.shift||ph(r.a)+' – '+ph(r.b)),department:String(r.department||''),workOrder:String(r.workOrder||r.workOrderNumber||''),
     operationCode:String(r.operationCode||''),costCenter:String(r.costCenter||r.paygroupCostCenter||'')});
    used+=minutes;
   }
@@ -86,7 +86,7 @@ function tp5AttendanceSummary_(actor,q){
  var members=new Map(tp5Read_('members').map(function(m){return [String(m.id),m];}));
  var events=tp5ApplyAttendanceCorrections_(tp5AllEvents_()).filter(function(e){return !e.deleted&&e.reviewStatus!=='rejected'&&(actor.role==='admin'||TIPONOrgCore.inScope(actor,e));});
  var paygroups=tp5Read_('paygroups').filter(function(pg){return !pg.deleted;});
- var sessions=TIPONOrgCore.project(events).map(function(r){var m=members.get(String(r.memberId)),costCenter=tp5SummaryCostCenter_(r,paygroups),paygroup=tp5SummaryPaygroup_(r,paygroups);return Object.assign({},r,{paygroup:paygroup,costCenter:costCenter,paygroupCostCenter:costCenter,memberKey:r.memberId,memberId:m&&m.memberNumber||r.memberId,memberName:m&&m.name||r.memberName});});
+ var sessions=TIPONOrgCore.project(events).map(function(r){var m=members.get(String(r.memberId)),paygroup=tp5SummaryPaygroup_(r,paygroups),pg=paygroups.filter(function(x){return String(x.id)===String(r.paygroupId||'');})[0],costCenter=tp5SummaryCostCenter_(r,paygroups);return Object.assign({},r,{paygroup:paygroup,department:String(r.department||pg&&pg.department||''),workOrder:String(r.workOrder||r.workOrderNumber||pg&&pg.workOrder||''),costCenter:costCenter,paygroupCostCenter:costCenter,memberKey:r.memberId,memberId:m&&m.memberNumber||r.memberId,memberName:m&&m.name||r.memberName});});
  var data=tiponSummarizePairs(sessions,0,8),from=String(q.from||''),to=String(q.to||'');
  tp5Must_((!from||/^\d{4}-\d{2}-\d{2}$/.test(from))&&(!to||/^\d{4}-\d{2}-\d{2}$/.test(to))&&!(from&&to&&to<from),'Select a valid date range.');
  data.rows=data.rows.filter(function(r){return (!from||r.day>=from)&&(!to||r.day<=to);});

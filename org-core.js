@@ -109,13 +109,13 @@
     const m=new Map(),seen=new Set();
     [...events].sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp)||String(a.id).localeCompare(String(b.id))).forEach(e=>{
       if(seen.has(e.id)||e.reviewStatus==='rejected'||e.deleted)return;seen.add(e.id);
-      const key=e.sessionId||e.id;const r=m.get(key)||{key,memberId:String(e.memberId),memberName:e.memberName||'',coop:e.coop||'',platform:e.platform||'',siteId:e.siteId||'',location:e.siteName||e.location||'',paygroupId:'',paygroup:'',costCenter:'',operationCode:'',department:'',correctionRev:Number(e.correctionRev)||0,timeIn:'',timeOut:'',eventIds:[]};r.correctionRev=Math.max(Number(r.correctionRev)||0,Number(e.correctionRev)||0);
+      const key=e.sessionId||e.id;const r=m.get(key)||{key,memberId:String(e.memberId),memberName:e.memberName||'',coop:e.coop||'',platform:e.platform||'',siteId:e.siteId||'',location:e.siteName||e.location||'',paygroupId:'',paygroup:'',department:'',operationCode:'',workOrder:'',costCenter:'',correctionRev:Number(e.correctionRev)||0,timeIn:'',timeOut:'',eventIds:[]};r.correctionRev=Math.max(Number(r.correctionRev)||0,Number(e.correctionRev)||0);
       must(r.memberId===String(e.memberId),'Session contains conflicting member IDs.','SESSION');
       const col=e.type==='IN'?'timeIn':'timeOut';
       // Keep the projection readable when older/offline devices uploaded the
       // same direction twice under one session ID. Preserve every event ID so
       // an administrator correction can reconcile the complete session.
-      if(e.type==='IN'){const prev=Date.parse(r.timeIn),next=Date.parse(e.timestamp);r.timeIn=!r.timeIn||!Number.isFinite(prev)||Number.isFinite(next)&&next<prev?e.timestamp:r.timeIn;if(!r.paygroupId&&!r.paygroup){r.paygroupId=String(e.paygroupId||'');r.paygroup=String(e.paygroup||'');r.costCenter=String(e.costCenter||'');r.operationCode=String(e.operationCode||'');r.department=String(e.department||'');}}
+      if(e.type==='IN'){const prev=Date.parse(r.timeIn),next=Date.parse(e.timestamp);r.timeIn=!r.timeIn||!Number.isFinite(prev)||Number.isFinite(next)&&next<prev?e.timestamp:r.timeIn;if(!r.paygroupId&&!r.paygroup){r.paygroupId=String(e.paygroupId||'');r.paygroup=String(e.paygroup||'');r.department=String(e.department||'');r.operationCode=String(e.operationCode||'');r.workOrder=String(e.workOrder||e.workOrderNumber||'');r.costCenter=String(e.costCenter||'');}}
       else if(e.type==='OUT'){const prev=Date.parse(r.timeOut),next=Date.parse(e.timestamp);r.timeOut=!r.timeOut||!Number.isFinite(prev)||Number.isFinite(next)&&next>prev?e.timestamp:r.timeOut;}
       else return;
       r.eventIds.push(e.id);m.set(key,r);
