@@ -48,7 +48,7 @@ function readAdminWorkSchedule(){const enabled=$('adminMemberHasWorkSchedule')?.
   TIPONPlatforms.fillScoped('adminMemberCoop','adminMemberPlatform',member.platform);
   fillAdminWorkSchedule(member.workSchedule||{enabled:false,days:[],start:'',end:''});
   $('adminMemberHasWorkSchedule').value=member.workSchedule?.enabled===false||!member.workSchedule?'no':'yes';
-  setAdminWorkScheduleVisibility(false);choices(ids(member));window.TIPONPaygroups?.fillMemberPicker('admin',member.paygroupIds||[]);
+  if(typeof setAdminWorkScheduleVisibility==='function')setAdminWorkScheduleVisibility(false);choices(ids(member));window.TIPONPaygroups?.fillMemberPicker('admin',member.paygroupIds||[]);
   $('adminMemberSitePicker').open=false;
   setText('adminMemberFaceStatus',member.template&&member.active!==false
     ?'ENROLLED — face template and attendance history are preserved.'

@@ -1,5 +1,5 @@
 {
   "app": "TIPON Face Attendance",
-  "version": "5.5.151",
-  "label": "Displays Paygroup in Summary and fixes attendance correction sync."
+  "version": "5.5.152",
+  "label": "Optional weekly schedule and Summary fields"
 }
