@@ -2341,12 +2341,41 @@ test('Face Terminal fullscreen uses the full viewport and balanced centered came
  assert.match(css,/@media\(max-width:900px\)/);
  assert.match(css,/body\.terminal-fullscreen \.scanner-side>\.gps-panel\{[\s\S]*display:block!important/);
 });
+test('Attendance sync fails closed when the central ledger has more pages than one sync cycle',()=>{
+ const sync=source('sync.js');
+ assert.match(sync,/for\(let pages=0;pages<50;pages\+\+\)/);
+ assert.match(sync,/if\(!r\.more\)\{complete=true;break;\}/);
+ assert.match(sync,/if\(!complete\)throw Object\.assign\(Error\('Attendance ledger could not be fully synchronized/);
+});
+test('Time Out recovers the complete central ledger when the incremental cursor misses an open Time In',async()=>{
+ const app=source('app.js'),start=app.indexOf('async function transitionWithAttendanceRecovery('),end=app.indexOf('function canQueueUnresolvedTimeOut(',start);
+ assert.ok(start>=0&&end>start);
+ const now=Date.parse('2026-10-29T03:00:00Z');
+ const previousOut={...event('previous-out','OUT',new Date(now-3*60*60*1000).toISOString()),sessionId:'previous-session'};
+ const remoteIn={...event('remote-open-in','IN',new Date(now-2*60*60*1000).toISOString()),sessionId:'remote-session'};
+ const state={orgId:'org-1',punches:[previousOut]};let recoveryCalls=0;
+ const ctx={TIPONCore:Core,COOLDOWN_MS:90000,Date,navigator:{onLine:true},window:{TIPONSync:{recoverAttendance:async()=>{recoveryCalls++;state.punches.push(remoteIn);return {readOk:true};}}},state,loadCollections:async()=>{},renderTerminalLogs:()=>{},updateScanResult:()=>{}};
+ vm.createContext(ctx);vm.runInContext(app.slice(start,end),ctx);
+ const tx=await ctx.transitionWithAttendanceRecovery([previousOut],'TEST-1','out',true,()=>now);
+ assert.equal(recoveryCalls,1);assert.equal(tx.type,'OUT');assert.equal(tx.last.id,'remote-open-in');
+});
+test('Time Out remains blocked when full recovery confirms there is no open Time In',async()=>{
+ const app=source('app.js'),start=app.indexOf('async function transitionWithAttendanceRecovery('),end=app.indexOf('function canQueueUnresolvedTimeOut(',start);
+ assert.ok(start>=0&&end>start);
+ const now=Date.parse('2026-10-29T03:00:00Z'),previousOut={...event('previous-out','OUT',new Date(now-3*60*60*1000).toISOString()),sessionId:'previous-session'};
+ const state={orgId:'org-1',punches:[previousOut]};let recoveryCalls=0;
+ const ctx={TIPONCore:Core,COOLDOWN_MS:90000,Date,navigator:{onLine:true},window:{TIPONSync:{recoverAttendance:async()=>{recoveryCalls++;return {readOk:true};}}},state,loadCollections:async()=>{},renderTerminalLogs:()=>{},updateScanResult:()=>{}};
+ vm.createContext(ctx);vm.runInContext(app.slice(start,end),ctx);
+ await assert.rejects(()=>ctx.transitionWithAttendanceRecovery([previousOut],'TEST-1','out',true,()=>now),/Already timed out today/);
+ assert.equal(recoveryCalls,1);
+});
 test('Online attendance fails closed when the central ledger read is not confirmed',()=>{
  const app=source('app.js');
  const start=app.indexOf('async function recordRecognizedFace(');
  const end=app.indexOf('function commitPunch(',start);
  const record=app.slice(start,end);
  assert.match(record,/if\(navigator\.onLine&&!centralReadOk\)/);
+ assert.match(record,/transitionWithAttendanceRecovery\(relevantPunches,member\.id,mode,centralReadOk\)/);
  assert.match(record,/Attendance verification did not complete\. No punch was recorded/);
  assert.match(record,/paygroupSelection=\{paygroupId:String\(tx\.last\.paygroupId\|\|''\),paygroup:String\(tx\.last\.paygroup\|\|''\),operationCode:String\(tx\.last\.operationCode\|\|''\),department:String\(tx\.last\.department\|\|''\)\}/);
 });

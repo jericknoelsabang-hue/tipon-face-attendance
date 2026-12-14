@@ -710,8 +710,13 @@ window.TIPONSync=(()=>{
     // A legacy cursor has no correction version. Re-read the ledger once to
     // reconcile edits/deletions made on another device.
     if(eventVersion===undefined&&cursor>0)cursor=0;
-    for(let pages=0;pages<8;pages++){
+    let complete=false;
+    // A partial page walk must never be reported as a verified attendance ledger.
+    // Keep paging until the server confirms there are no more events, with a
+    // hard ceiling so a broken cursor cannot leave the terminal spinning forever.
+    for(let pages=0;pages<50;pages++){
       const r=await TIPONAPI.call({action:'poll',cursor});
+      if(!r||!Array.isArray(r.events))throw Error('Central attendance response is invalid.');
       eventVersionSupported=Object.prototype.hasOwnProperty.call(r,'eventVersion')&&Number.isFinite(Number(r.eventVersion));
       const remoteVersion=Number(r.eventVersion||0);
       if(eventVersion!==undefined&&Number(eventVersion)!==remoteVersion&&cursor!==0){
@@ -720,7 +725,7 @@ window.TIPONSync=(()=>{
         continue;
       }
       eventVersion=remoteVersion;
-      for(const event of r.events||[]){
+      for(const event of r.events){
         const old=await getOne('punches',event.id),merged={...old,...event,orgId:state.orgId,cloudAck:true};
         if(event.sessionId&&event.type==='OUT')delete merged.requiresSessionResolution;
         delete merged.reviewStatus;delete merged.syncError;
@@ -730,8 +735,10 @@ window.TIPONSync=(()=>{
       cursor=r.cursor;await OrgDB.rawSave('meta',{id,cursor,eventVersion,orgId:state.orgId});
       state.devices=r.devices||state.devices||[];await OrgDB.rawSave('meta',{id:'tp5-deviceSnapshot',devices:state.devices,orgId:state.orgId});
       await pullCatalog(r.catalogVersion);
-      if(!r.more||document.hidden||stopped)break;
+      if(!r.more){complete=true;break;}
+      if(document.hidden||stopped)break;
     }
+    if(!complete)throw Object.assign(Error('Attendance ledger could not be fully synchronized. Keep this terminal open and retry before recording attendance.'),{code:'SYNC_INCOMPLETE'});
   }
   async function checkAttendance(){
     if(activeRun||stopped||!state.user||!navigator.onLine||forceCatalogRefresh||

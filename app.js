@@ -1602,6 +1602,31 @@ async function scanTick(){if(!state.scanning)return;if(!hasTerminalSession()){aw
  }catch(e){console.error('Face recognition tick',e);playTerminalSound('error');updateScanResult('Camera processing issue',e.message,'error');}
  finally{if(state.scanning&&state.scanRun===run)state.scanTimer=setTimeout(scanTick,SCAN_DELAY_MS);}
 }
+async function transitionWithAttendanceRecovery(punches,memberId,mode,centralReadOk,clock=()=>Date.now()){
+ try{return TIPONCore.transition(punches,memberId,mode,clock(),COOLDOWN_MS);}
+ catch(error){
+  const message=String(error?.message||error);
+  const missingOpen=String(mode).toLowerCase()==='out'&&/Already timed out today|No open Time In to close/.test(message);
+  if(!missingOpen||!centralReadOk||!navigator.onLine||typeof window.TIPONSync?.recoverAttendance!=='function')throw error;
+  updateScanResult('Refreshing attendance ledger','The selected Time Out could not find its open Time In locally. Rechecking the complete central attendance history.','neutral');
+  const recovered=await window.TIPONSync.recoverAttendance();
+  if(!recovered?.readOk)throw Error('The central attendance ledger could not be fully refreshed. No Time Out was recorded. Keep this terminal online, select Sync Now, and retry.');
+  await loadCollections();
+  renderTerminalLogs();
+  const refreshed=state.punches.filter(p=>(p.orgId===state.orgId||!p.orgId));
+  try{return TIPONCore.transition(refreshed,memberId,mode,clock(),COOLDOWN_MS);}
+  catch(retryError){
+   const key=p=>String(p.sessionId||p.id);
+   const hasLaterAcceptedOut=input=>state.punches.some(p=>p&&!p.deleted&&!p.reviewStatus&&p.type==='OUT'&&String(p.memberId)===String(memberId)&&key(p)===key(input)&&Date.parse(p.timestamp)>Date.parse(input.timestamp));
+   const flaggedOpen=state.punches.some(p=>p&&!p.deleted&&p.type==='IN'&&String(p.memberId)===String(memberId)&&!!p.reviewStatus&&!hasLaterAcceptedOut(p));
+   if(flaggedOpen)throw Error('The Time In shown in Attendance Logs is flagged for review and is not an accepted attendance session. It cannot be closed until an Administrator reviews or corrects it. No new punch was recorded.');
+   const outOfScopeOpen=state.punches.some(p=>p&&!p.deleted&&!p.reviewStatus&&p.type==='IN'&&String(p.memberId)===String(memberId)&&p.orgId&&p.orgId!==state.orgId&&!hasLaterAcceptedOut(p));
+   if(outOfScopeOpen)throw Error('An open Time In shown in Attendance Logs is outside this organization’s verified ledger. No Time Out was recorded. Ask an Administrator to reconcile the record.');
+   throw retryError;
+  }
+ }
+}
+
 function canQueueUnresolvedTimeOut(mode,online,centralReadOk,error){
  // Only a missing local Time In may use the offline/cross-device resolution
  // path. "Already timed out" must never be converted into another OUT punch.
@@ -1652,7 +1677,7 @@ async function recordRecognizedFace(member,faceDistance,faceEvidence){
   if(!member)throw Error('Verified member is missing from the current directory. No attendance recorded.');
   let tx,needsSessionResolution=false;
   const relevantPunches=state.punches.filter(p=>(p.orgId===state.orgId||!p.orgId));
-  try{tx=TIPONCore.transition(relevantPunches,member.id,mode,Date.now(),COOLDOWN_MS);}
+  try{tx=await transitionWithAttendanceRecovery(relevantPunches,member.id,mode,centralReadOk);}
   catch(error){
    if(canQueueUnresolvedTimeOut(mode,navigator.onLine,centralReadOk,error)){
     tx={type:'OUT',last:null,mode:'out'};needsSessionResolution=true;
