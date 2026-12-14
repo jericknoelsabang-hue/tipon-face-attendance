@@ -1,5 +1,5 @@
 {
   "app": "TIPON Face Attendance",
-  "version": "5.5.156",
-  "label": "Member-scoped attendance processing and incremental ledger sync"
+  "version": "5.5.157",
+  "label": "Attendance review visibility, Time In cooldown parity and corrected open-session checks"
 }
