@@ -2490,6 +2490,51 @@ test('Online attendance fails closed when the central ledger read is not confirm
  assert.match(record,/Attendance verification did not complete\. No punch was recorded/);
  assert.match(record,/paygroupSelection=\{paygroupId:String\(tx\.last\.paygroupId\|\|''\),paygroup:String\(tx\.last\.paygroup\|\|''\),operationCode:String\(tx\.last\.operationCode\|\|''\),department:String\(tx\.last\.department\|\|''\)\}/);
 });
+test('Time In is blocked for 90 seconds after the previous Time Out, matching server cooldown',()=>{
+ const previousOut=event('previous-out','OUT','2026-12-14T09:20:44.000Z');
+ assert.throws(()=>Core.transition([previousOut],'TEST-1','in',Date.parse('2026-12-14T09:21:25.000Z'),90000),/90 seconds after the previous Time Out/);
+ assert.equal(Core.transition([previousOut],'TEST-1','in',Date.parse('2026-12-14T09:22:15.000Z'),90000).type,'IN');
+});
+test('Attendance correction rows are shown as review records, not valid open shifts',()=>{
+ const app=source('app.js'),start=app.indexOf('function projectTerminalLogEvents(events){'),end=app.indexOf('function filteredTerminalLogRows(){',start);
+ assert.ok(start>=0&&end>start);
+ const ctx={Map,Set,String,Number,Date,Array,Math,TIPONOrgCore:{project:events=>events.filter(e=>!e.reviewStatus).map(e=>({key:e.sessionId||e.id,memberId:e.memberId,memberName:e.memberName,coop:e.coop,platform:e.platform,siteId:e.siteId,location:e.siteName,timeIn:e.type==='IN'?e.timestamp:'',timeOut:e.type==='OUT'?e.timestamp:'',eventIds:events.map(x=>x.id)}))},resolveAttendancePaygroup:row=>row};
+ vm.createContext(ctx);vm.runInContext(app.slice(start,end)+'\nthis.project=projectTerminalLogEvents;',ctx);
+ const rejected={...event('rejected-in','IN','2026-12-14T09:21:25.000Z'),reviewStatus:'OVERLAP',syncError:'Time In is too close to the previous closed session.',cloudAck:false};
+ const accepted={...event('accepted-in','IN','2026-12-14T09:28:46.000Z'),sessionId:'accepted-session',cloudAck:true};
+ const rows=ctx.project([rejected,accepted]);
+ assert.equal(rows.length,2);
+ const review=rows.find(row=>row.syncStatus==='NEEDS_REVIEW');
+ assert.equal(review.timeIn,rejected.timestamp);assert.equal(review.syncError,rejected.syncError);
+ const open=rows.find(row=>row.key==='accepted-session');
+ assert.equal(open.syncStatus,'OPEN');assert.equal(open.timeOut,'');
+});
+test('Terminal Activity includes rejected and pending punches with an explicit state instead of hiding them',()=>{
+ const app=source('app.js'),start=app.indexOf('function renderTerminal(){'),end=app.indexOf('function updateScanResult(',start);
+ const render=app.slice(start,end);
+ assert.doesNotMatch(render,/&&!e\.reviewStatus/);
+ assert.match(render,/NEEDS REVIEW/);assert.match(render,/PENDING SYNC/);
+ assert.match(render,/todayPH\(new Date\(e\.timestamp\)\)/);
+});
+test('Member open-session guard applies attendance corrections in both backend helper variants',()=>{
+ const meta=source('backend-patch/MemberMetadata.gs'),loc=source('backend-patch/MemberLocationEdit.gs');
+ for(const sourceText of [meta,loc]){
+  const start=sourceText.indexOf('function tp5MemberOpenSession_(id){'),end=sourceText.indexOf('function tp5SameLocations_',start);
+  assert.ok(start>=0&&end>start);
+  const helper=sourceText.slice(start,end);
+  assert.match(helper,/tp5ApplyAttendanceCorrections_\(raw,raw\)/);
+  assert.match(helper,/tp5ProjectAttendanceSafe_\(corrected\)/);
+ }
+});
+test('Member deletion refreshes the complete corrected ledger before blocking on open sessions',()=>{
+ const app=source('app.js'),start=app.indexOf('function memberOpenAttendanceSessions('),end=app.indexOf('function renderSites(){',start);
+ assert.ok(start>=0&&end>start);
+ const flow=app.slice(start,end);
+ assert.match(flow,/TIPONSync\.recoverAttendance\(\)/);
+ assert.match(flow,/memberOpenAttendanceSessions\(member\.id\)/);
+ assert.match(flow,/OPEN_SESSION/);
+ assert.match(flow,/The central server still reports an open session although the full corrected attendance ledger shows none/);
+});
 test('Frontend shell and release manifest use the same current version',()=>{
  const html=source('index.html'),sw=source('sw.js'),release=JSON.parse(source('release.json'));
  const assetVersion=release.version.split('.').join('');
