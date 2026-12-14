@@ -10,7 +10,8 @@ test('Authenticated new-organization login isolates IndexedDB and preserves the 
  const app=source('app.js'),auth=source('auth.js'),workspace=source('organization.js');
  assert.match(app,/const TP5_ACTIVE_DB_KEY='tp5-active-organization-database-v1'/);
  assert.match(app,/function openDB\(name=currentOrganizationDatabaseName\(\)\)/);
- assert.match(app,/indexedDB\.open\(name,3\)/);
+ assert.match(app,/indexedDB\.open\(name,4\)/);
+  assert.match(app,/punches\.createIndex\('memberId','memberId'\)/);
  assert.match(app,/if\(!freshOnlineLogin\|\|!navigator\.onLine\)/);
  assert.match(app,/await crypto\.subtle\.digest\('SHA-256'/);
  assert.match(app,/localStorage\.setItem\(TP5_ACTIVE_DB_KEY,scopedName\)/);
@@ -407,7 +408,8 @@ test('Biometric matcher rejects ambiguous labels, overlapping templates, weak an
  assert.doesNotMatch(scanner,/Closest registered face:/);
  assert.doesNotMatch(scanner,/Face detected: \$\{member\.name\}/);
  const saver=app.slice(app.indexOf('async function recordRecognizedFace('),app.indexOf('function commitPunch('));
- assert.match(saver,/await loadCollections\(\);\s*if\(!verifiedFaceEvidence\(faceEvidence,member\.id\)\)/);
+ assert.doesNotMatch(saver,/await loadCollections\(\)/);
+ assert.match(saver,/verifiedFaceEvidence\(faceEvidence,member\.id\)/);
  assert.match(saver,/await commitPunch\(punch,mode\)/);
 });
 
@@ -1806,7 +1808,7 @@ test('Local attendance correction rejects mixed-member events before any write',
 });
 
 test('Attendance read cursor changes with Cooperative/BP scope and keeps location order stable',()=>{
- const src=source('sync.js'),start=src.indexOf('function cursorId(){'),end=src.indexOf('async function pull(){',start);
+ const src=source('sync.js'),start=src.indexOf('function cursorId(){'),end=src.indexOf('async function pull(',start);
  const user={id:'same-account',role:'registrar',coop:'Asiapro',platform:'AP Cons',version:1,siteIds:['B','A']};
  const ctx={state:{orgId:'org',user},TIPONOrgCore:Org};vm.createContext(ctx);vm.runInContext(src.slice(start,end),ctx);
  const original=ctx.cursorId();
