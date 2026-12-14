@@ -427,7 +427,7 @@ test('Fast Face Terminal combines GPS with one bounded central sync without weak
  assert.equal(n,2);
  const body=app.slice(app.indexOf('async function recordRecognizedFace('),app.indexOf('function commitPunch('));
  assert.match(body,/const gpsOutcome=readGPS\(\)\.then\(gps=>\(\{gps\}\),error=>\(\{error\}\)\)/);
- assert.match(body,/const refreshed=await fastAttendanceLedgerRead\(\)/);
+ assert.match(body,/const refreshed=await fastAttendanceLedgerRead\(20000,member\.id\)/);
  assert.match(body,/const gpsResult=await gpsOutcome/);
  assert.doesNotMatch(body,/await TIPONSync\.submitPendingNow\(/);
  assert.match(body,/transitionWithAttendanceRecovery\(relevantPunches,member\.id,mode,centralReadOk\)/);
@@ -440,6 +440,73 @@ test('Fast Face Terminal combines GPS with one bounded central sync without weak
  assert.match(sync,/if\(ready&&!state\.scanBusy\)updateScanResult\('Member directory ready'/);
 });
 
+test('Attendance preflight merges incremental events without full sync for another member pending punch',async()=>{
+ const src=source('sync.js'),start=src.indexOf('  async function pull('),end=src.indexOf('  async function recoverUnsupportedMetadataEdits(',start);
+ assert.ok(start>=0&&end>start);
+ const local={...event('local-in','IN','2026-12-14T08:00:00.000Z'),memberId:'OTHER-MEMBER',deviceId:'device-1',cloudAck:false};
+ const remote={...event('remote-out','OUT','2026-12-14T09:00:00.000Z'),memberId:'TARGET-MEMBER',deviceId:'device-2',cloudAck:true};
+ const meta=new Map([['ledger',{id:'ledger',cursor:10,eventVersion:1}],['catalog',{id:'catalog',complete:true,version:5,refreshedAt:Date.now()}]]);
+ const punches=new Map([[local.id,local]]),state={orgId:'org-1',deviceId:'device-1',user:{id:'user-1',role:'registrar',coop:'Asiapro',platform:'AP Cons',version:1,siteIds:[]},punches:[local],devices:[]};
+ let apiCalls=0,runCalls=0,catalogCalls=0;
+ const ctx={state,Date,Number,String,Array,Object,Map,Set,Promise,Math,
+  document:{hidden:false},stopped:false,activeRun:null,forceCatalogRefresh:false,cachedOutbox:[],eventVersionSupported:null,
+  navigator:{onLine:true},TIPONOrgCore:{platformKey:value=>String(value||'').toLowerCase()},
+  TIPONAuth:{ensureOnline:async()=>{}},cursorId:()=>'ledger',catalogId:()=>'catalog',
+  TIPONAPI:{call:async request=>{apiCalls++;assert.equal(request.action,'poll');assert.equal(request.cursor,10);return {events:[remote],cursor:11,eventVersion:1,catalogVersion:5,more:false,devices:[]};}},
+  getOne:async(store,id)=>store==='meta'?meta.get(id):punches.get(id),
+  OrgDB:{rawSave:async(store,item)=>{if(store==='meta')meta.set(item.id,item);else if(store==='punches')punches.set(item.id,item);}},
+  pullCatalog:async()=>{catalogCalls++;},loadCollections:async()=>{},
+  run:async()=>{runCalls++;return {ok:true,readOk:true};}};
+ vm.createContext(ctx);vm.runInContext(src.slice(start,end),ctx);
+ const result=await ctx.checkAttendance('TARGET-MEMBER');
+ assert.equal(result.readOk,true);assert.equal(runCalls,0);assert.equal(apiCalls,1);assert.equal(catalogCalls,0);
+ assert.ok(state.punches.some(p=>p.id==='remote-out'));
+ assert.equal(meta.get('ledger').cursor,11);
+});
+test('Attendance preflight flushes a pending punch for the same member before another attempt',async()=>{
+ const src=source('sync.js'),start=src.indexOf('  async function pull('),end=src.indexOf('  async function recoverUnsupportedMetadataEdits(',start);
+ const local={...event('local-in','IN','2026-12-14T08:00:00.000Z'),memberId:'TARGET-MEMBER',deviceId:'device-1',cloudAck:false};
+ const state={orgId:'org-1',deviceId:'device-1',user:{id:'user-1'},punches:[local]};
+ let runCalls=0,apiCalls=0;
+ const ctx={state,Date,Number,String,Array,Object,Map,Set,Promise,Math,document:{hidden:false},stopped:false,activeRun:null,forceCatalogRefresh:false,cachedOutbox:[],eventVersionSupported:null,navigator:{onLine:true},
+  cursorId:()=>'ledger',catalogId:()=>'catalog',getOne:async()=>({complete:true,version:5,refreshedAt:Date.now(),cursor:10,eventVersion:1}),
+  TIPONAuth:{ensureOnline:async()=>{}},TIPONAPI:{call:async()=>{apiCalls++;return {};}},
+  OrgDB:{rawSave:async()=>{}},pullCatalog:async()=>{},loadCollections:async()=>{},
+  run:async()=>{runCalls++;return {ok:true,readOk:true};}};
+ vm.createContext(ctx);vm.runInContext(src.slice(start,end),ctx);
+ const result=await ctx.checkAttendance('TARGET-MEMBER');
+ assert.equal(result.readOk,true);assert.equal(runCalls,1);assert.equal(apiCalls,0);
+});
+test('Attendance punch commit reads only the indexed member history',async()=>{
+ const app=source('app.js'),start=app.indexOf('function commitPunch('),end=app.indexOf('function eyeAspectRatio(',start);
+ assert.ok(start>=0&&end>start);
+ let indexedKey='',storeGetAllCalls=0,added=null,normalized=[];
+ const request={result:[],onsuccess:null,onerror:null};
+ const store={indexNames:{contains:name=>name==='memberId'},index:name=>({getAll:key=>{assert.equal(name,'memberId');indexedKey=key;return request;}}),
+  getAll(){storeGetAllCalls++;return request;},add:value=>{added=value;}};
+ const tx={objectStore:()=>store,abort(){this.onabort?.();},oncomplete:null,onabort:null,onerror:null};
+ const ctx={db:{transaction:()=>tx},state:{orgId:'org-1',deviceId:'device-1'},COOLDOWN_MS:90000,Date,String,Number,Map,Error,Promise,
+  TIPONCore:{normalize:rows=>{normalized=rows;return rows;},transition:()=>({type:'IN',last:null})}};
+ vm.createContext(ctx);vm.runInContext(app.slice(start,end),ctx);
+ const punch={id:'new-in',orgId:'org-1',memberId:'TARGET-MEMBER',type:'IN',timestamp:'2026-12-14T09:00:00.000Z'};
+ const saved=ctx.commitPunch(punch,'in');
+ request.result=[{id:'prior-in',orgId:'org-1',memberId:'TARGET-MEMBER',type:'OUT',timestamp:'2026-12-14T08:00:00.000Z'},
+  {id:'other-member',orgId:'org-1',memberId:'OTHER-MEMBER',type:'IN',timestamp:'2026-12-14T08:30:00.000Z'}];
+ request.onsuccess();tx.oncomplete();
+ await saved;
+ assert.equal(indexedKey,'TARGET-MEMBER');assert.equal(storeGetAllCalls,0);
+ assert.equal(normalized.length,1);assert.equal(normalized[0].memberId,'TARGET-MEMBER');assert.equal(added,punch);
+});
+test('Attendance recording does not reload all collections or render hidden reports after every punch',()=>{
+ const app=source('app.js'),start=app.indexOf('async function recordRecognizedFace('),end=app.indexOf('function commitPunch(',start);
+ const flow=app.slice(start,end);
+ assert.doesNotMatch(flow,/await loadCollections\(\)/);
+ assert.match(flow,/state\.punches\.unshift\(punch\)/);
+ assert.match(flow,/if\(state\.page==='terminalLogs'\)renderTerminalLogs\(\)/);
+ assert.match(flow,/if\(state\.page==='dashboard'\)renderDashboard\(\)/);
+ assert.match(app,/indexedDB\.open\(name,4\)/);
+ assert.match(app,/punches\.createIndex\('memberId','memberId'\)/);
+});
 test('500-meter worksite radius accepts a 151-meter fix while default radius remains strict',()=>{
  const site={lat:0,lng:0,radius:500};
  assert.ok(Org.gps(site,{lat:0,lng:.001,accuracy:151})>0);
