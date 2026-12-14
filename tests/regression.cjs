@@ -528,12 +528,13 @@ test('Member dropdown includes all known Business Platforms and remains editable
   for(const code of ['GAK','MSG-SM','MSG-NM','OCG','CUSTOM'])assert.ok(!controls.memberPlatform.innerHTML.includes('value="'+code+'"'));
   ctx.TIPONPlatforms.fill('sitePlatform','AP Cons');assert.equal(controls.sitePlatform.disabled,true);
 });
-test('New enrollment opens with Cooperative/BP placeholders and schedule fields appear for Add and Edit',()=>{
+test('New enrollment inherits the User account Cooperative/BP and schedule fields appear for Add and Edit',()=>{
   const app=source('app.js'),org=source('organization.js'),html=source('index.html');
   assert.ok(app.includes("$('memberCoop').value=member?.coop||'';"));
   assert.ok(app.includes("TIPONPlatforms.fillScoped('memberCoop','memberPlatform',member?.platform||'');"));
-  assert.ok(org.includes("$('memberCoop').value=member?.coop||'';"));
-  assert.ok(org.includes("TIPONPlatforms.fillScoped('memberCoop','memberPlatform',member?.platform||'');"));
+  assert.ok(org.includes("const enrollmentCoop=member?.coop||(user?state.user.coop:'');"));
+  assert.ok(org.includes("const enrollmentPlatform=member?.platform||(user?state.user.platform:'');"));
+  assert.ok(org.includes("$('memberCoop').disabled=true;$('memberPlatform').disabled=true;"));
   for(const id of ['memberWorkDays','memberWorkStart','memberWorkEnd','adminMemberWorkDays','adminMemberWorkStart','adminMemberWorkEnd'])assert.ok(html.includes('id="'+id+'"'));
   assert.match(app,/workSchedule=readMemberWorkSchedule\(\)/);
   assert.match(source('admin-member-editor.js'),/workSchedule=readAdminWorkSchedule\(\)/);
