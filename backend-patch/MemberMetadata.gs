@@ -151,11 +151,15 @@ function tp5UserMemberTransferUpdateV2_(actor,q){
 }
 
 function tp5MemberOpenSession_(id){
-  return TIPONOrgCore.project(tp5ApplyAttendanceCorrections_(tp5AllEvents_())).some(function(r){
+  var raw=tp5AllEvents_();
+  var corrected=typeof tp5ApplyAttendanceCorrections_==='function'
+    ?tp5ApplyAttendanceCorrections_(raw,raw):raw;
+  var sessions=typeof tp5ProjectAttendanceSafe_==='function'
+    ?tp5ProjectAttendanceSafe_(corrected):TIPONOrgCore.project(corrected);
+  return sessions.some(function(r){
     return String(r.memberId)===String(id)&&r.timeIn&&!r.timeOut;
   });
 }
-
 function tp5SameLocations_(a,b){
   return a.length===b.length&&a.every(function(x){return b.includes(x);});
 }
