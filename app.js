@@ -810,15 +810,6 @@ async function persistMemberForm(){
    showToast(message,'error',9000);
  }
 }
-function memberOpenAttendanceSessions(memberId){
- const punches=state.punches.filter(p=>(p.orgId===state.orgId||!p.orgId)&&String(p.memberId)===String(memberId));
- return TIPONCore.openSessionsForMember(punches,memberId);
-}
-function describeMemberOpenAttendanceSessions(member,sessions){
- const detail=sessions.slice(0,3).map(p=>displayStamp(p.timestamp)+' · '+String(p.siteName||p.location||'Work location unavailable')).join('; ');
- const more=sessions.length>3?' and '+(sessions.length-3)+' more':'';
- return 'Cannot delete '+member.name+': '+sessions.length+' accepted open Time In session(s) remain. '+detail+more+'. Open Attendance Logs, edit the Time Out or delete the specific attendance session, then retry.';
-}
 async function handleMemberTableClick(event){
  const edit=event.target.closest('[data-member-edit]'),del=event.target.closest('[data-member-delete]');
  if(edit){
@@ -841,23 +832,11 @@ async function handleMemberTableClick(event){
    await TIPONSync.submitPendingNow();await loadCollections();
    member=state.members.find(x=>x.id===member.id&&!x.deleted)||member;
   }
-  let stored=await getOne('members',member.id);
+  const stored=await getOne('members',member.id);
   if(!stored||stored.deleted)throw Error('Member record is no longer available. Refresh Member List and try again.');
   if(stored._pendingOp){showToast('This member has an unconfirmed edit. Complete central sync before deleting.','error');return;}
-  if(navigator.onLine){
-   showToast('Refreshing the complete attendance ledger before member deletion…','info',5000);
-   const refreshed=await TIPONSync.recoverAttendance();
-   if(!refreshed?.readOk)throw Error(refreshed?.error||'The complete attendance ledger could not be verified. No member data was changed.');
-   await loadCollections();renderTerminalLogs();
-   member=state.members.find(x=>x.id===member.id&&!x.deleted)||member;
-   stored=await getOne('members',member.id);
-   if(!stored||stored.deleted)throw Error('Member record changed or was deleted on another device. Refresh Member List.');
-   if(stored._pendingOp)throw Error('A member edit is still awaiting central confirmation. No deletion was attempted.');
-  }
-  const openSessions=memberOpenAttendanceSessions(member.id);
-  if(openSessions.length){showToast(describeMemberOpenAttendanceSessions(member,openSessions),'error',11000);return;}
   const yes=await confirmAction('Delete Member',
-   'Remove '+member.name+' from the Member List? Attendance history is retained. The deletion is verified by the organization when online.');
+   'Remove '+member.name+' from the Member List? Attendance history is retained. The member can be deleted even when an attendance session has an open Time In. The deletion is verified by the organization when online.');
   if(!yes)return;
   if(!navigator.onLine){
    const opId=uuid(),local={...stored,deleted:true,active:false,pendingDelete:true,_pendingOp:opId};
@@ -872,24 +851,8 @@ async function handleMemberTableClick(event){
    showToast('Deletion queued locally. The organization will confirm it when online.','info',8000);
    return;
   }
-  const deleteOnServer=()=>TIPONAPI.call({action:admin?'adminMemberDelete':'memberUserDelete',
+  const reply=await TIPONAPI.call({action:admin?'adminMemberDelete':'memberUserDelete',
    memberId:member.id,baseRev:Number(stored.rev)||0});
-  let reply;
-  try{reply=await deleteOnServer();}
-  catch(error){
-   if(String(error?.code||'').toUpperCase()!=='OPEN_SESSION')throw error;
-   const recovered=await TIPONSync.recoverAttendance();
-   if(!recovered?.readOk)throw error;
-   await loadCollections();renderTerminalLogs();
-   const remaining=memberOpenAttendanceSessions(member.id);
-   if(remaining.length)throw Object.assign(Error(describeMemberOpenAttendanceSessions(member,remaining)),{code:'OPEN_SESSION'});
-   try{reply=await deleteOnServer();}
-   catch(retryError){
-    if(String(retryError?.code||'').toUpperCase()==='OPEN_SESSION')
-     throw Error('The central server still reports an open session although the full corrected attendance ledger shows none. The private Apps Script open-session helper needs its attendance-correction update. No member data was deleted.');
-    throw retryError;
-   }
-  }
   if(!reply.member||!reply.member.deleted||reply.member.id!==member.id||reply.member.active!==false)
    throw Error('The central server did not confirm Member deletion. No local deletion was applied.');
   const latest=await getOne('members',member.id);
@@ -902,11 +865,13 @@ async function handleMemberTableClick(event){
   TIPONSync.kick();
   showToast('Member deleted centrally. Attendance history remains available in existing logs.','success',7500);
  }catch(error){
-  const message=error.code==='ACTION'||
-   /unknown action|unsupported action|not implemented/i.test(String(error.message||''))?
-   (admin?'Admin deletion requires the current private Apps Script backend. Nothing was deleted.':
-    'User Delete requires the private Apps Script memberUserDelete route. Nothing was deleted.'):
-   String(error.message||'Central deletion failed. No local deletion was applied.');
+  const code=String(error?.code||'').toUpperCase();
+  const message=code==='OPEN_SESSION'
+   ?'The private Apps Script backend still has the old open-session deletion restriction. Update and deploy its member deletion route. No member data was changed.'
+   :error.code==='ACTION'||/unknown action|unsupported action|not implemented/i.test(String(error.message||''))
+    ?(admin?'Admin deletion requires the current private Apps Script backend. Nothing was deleted.':
+      'User Delete requires the private Apps Script memberUserDelete route. Nothing was deleted.')
+    :String(error.message||'Central deletion failed. No local deletion was applied.');
   showToast(message,'error',11000);
  }finally{del.disabled=false;}
 }
