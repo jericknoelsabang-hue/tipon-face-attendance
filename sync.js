@@ -705,17 +705,14 @@ window.TIPONSync=(()=>{
     const scope=encodeURIComponent(String(state.user.coop||''))+':'+encodeURIComponent(TIPONOrgCore.platformKey(state.user.platform));
     return 'tp5-events:'+state.orgId+':'+state.user.id+':'+state.user.role+':v5.5.100-scoped-ledger:'+String(state.user.version||1)+':'+scope+':'+[...(state.user.siteIds||[])].map(String).sort().join(',');
   }
-  async function pull(){
+  async function pull({initialResult=null,refreshCatalog=true,updateState=!!initialResult}={}){
     const id=cursorId();let saved=await getOne('meta',id),cursor=saved?.cursor||0,eventVersion=saved?.eventVersion;
-    // A legacy cursor has no correction version. Re-read the ledger once to
-    // reconcile edits/deletions made on another device.
     if(eventVersion===undefined&&cursor>0)cursor=0;
-    let complete=false;
-    // A partial page walk must never be reported as a verified attendance ledger.
-    // Keep paging until the server confirms there are no more events, with a
-    // hard ceiling so a broken cursor cannot leave the terminal spinning forever.
+    let complete=false,firstResult=initialResult;
+    const liveEvents=updateState?new Map((state.punches||[]).map(p=>[String(p.id),p])):null;
     for(let pages=0;pages<50;pages++){
-      const r=await TIPONAPI.call({action:'poll',cursor});
+      const r=firstResult||await TIPONAPI.call({action:'poll',cursor});
+      firstResult=null;
       if(!r||!Array.isArray(r.events))throw Error('Central attendance response is invalid.');
       eventVersionSupported=Object.prototype.hasOwnProperty.call(r,'eventVersion')&&Number.isFinite(Number(r.eventVersion));
       const remoteVersion=Number(r.eventVersion||0);
@@ -731,30 +728,41 @@ window.TIPONSync=(()=>{
         delete merged.reviewStatus;delete merged.syncError;
         if(event.correctionRev!==undefined)delete merged.pendingCorrection;
         await OrgDB.rawSave('punches',merged);
+        if(liveEvents)liveEvents.set(String(event.id),merged);
       }
       cursor=r.cursor;await OrgDB.rawSave('meta',{id,cursor,eventVersion,orgId:state.orgId});
       state.devices=r.devices||state.devices||[];await OrgDB.rawSave('meta',{id:'tp5-deviceSnapshot',devices:state.devices,orgId:state.orgId});
-      await pullCatalog(r.catalogVersion);
+      if(refreshCatalog)await pullCatalog(r.catalogVersion);
       if(!r.more){complete=true;break;}
       if(document.hidden||stopped)break;
     }
     if(!complete)throw Object.assign(Error('Attendance ledger could not be fully synchronized. Keep this terminal open and retry before recording attendance.'),{code:'SYNC_INCOMPLETE'});
+    if(liveEvents)state.punches=[...liveEvents.values()].sort((a,b)=>Date.parse(b.timestamp)-Date.parse(a.timestamp));
   }
-  async function checkAttendance(){
-    if(activeRun||stopped||!state.user||!navigator.onLine||forceCatalogRefresh||
-       localQueue().total||state.punches.some(p=>p.orgId===state.orgId&&!p.cloudAck&&!p.reviewStatus))return run();
-    const ledgerKey=cursorId(), directoryKey=catalogId();
+  async function checkAttendance(memberId=''){
+    const memberKey=String(memberId||'');
+    const pendingMemberPunch=state.punches.some(p=>p.orgId===state.orgId&&
+      String(p.deviceId)===String(state.deviceId)&&(!memberKey||String(p.memberId)===memberKey)&&
+      !p.cloudAck&&!p.reviewStatus);
+    const pendingOperations=(cachedOutbox||[]).some(op=>op&&op.orgId===state.orgId&&
+      op.ownerId===state.user?.id&&!['NEEDS_REVIEW','CONFLICT','FORBIDDEN','NOT_FOUND'].includes(String(op.errorCode||'').toUpperCase()));
+    if(activeRun||stopped||!state.user||!navigator.onLine||forceCatalogRefresh||pendingOperations||pendingMemberPunch)return run();
+    const ledgerKey=cursorId(),directoryKey=catalogId();
     const [ledger,directory]=await Promise.all([getOne('meta',ledgerKey),getOne('meta',directoryKey)]);
     if(activeRun||!directory?.complete||ledger?.eventVersion==null||directory.version==null||
        !(Date.now()-directory.refreshedAt>=0&&Date.now()-directory.refreshedAt<30000))return run();
     await TIPONAuth.ensureOnline();
     const result=await TIPONAPI.call({action:'poll',cursor:ledger.cursor});
-    // Read-only probe. The normal sync owns cursor advancement and catalog updates.
     if(!state.user||ledgerKey!==cursorId())throw Error('Attendance account changed during verification.');
-    if(!result.more&&Array.isArray(result.events)&&result.events.length===0&&
-       result.cursor===ledger.cursor&&result.eventVersion===ledger.eventVersion&&
-       result.catalogVersion===directory.version)return {ok:true,readOk:true};
-    return run();
+    if(!Array.isArray(result.events)||!Number.isFinite(Number(result.eventVersion))||
+       result.catalogVersion!==directory.version)return run();
+    const remoteVersion=Number(result.eventVersion),savedVersion=Number(ledger.eventVersion);
+    if(!result.more&&result.events.length===0&&result.cursor===ledger.cursor&&remoteVersion===savedVersion)
+      return {ok:true,readOk:true};
+    const correctionReplay=remoteVersion!==savedVersion;
+    await pull({initialResult:result,refreshCatalog:false,updateState:!correctionReplay});
+    if(correctionReplay)await loadCollections();
+    return {ok:true,readOk:true,attendanceUpdated:true};
   }
   async function recoverUnsupportedMetadataEdits(caps){
     if(!caps.memberTransferUpdate&&!caps.memberWorkScheduleUpdate)return;

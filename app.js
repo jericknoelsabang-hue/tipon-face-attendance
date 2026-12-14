@@ -91,8 +91,8 @@ async function waitForCameraFrame(video,timeoutMs=8000){
 }
 
 function openDB(name=currentOrganizationDatabaseName()){return new Promise((resolve,reject)=>{
-  const r=indexedDB.open(name,3);
-  r.onupgradeneeded=()=>{const d=r.result;for(const name of DB_STORE)if(!d.objectStoreNames.contains(name)){const store=d.createObjectStore(name,{keyPath:'id'});if(name==='punches')store.createIndex('timestamp','timestamp');}};
+  const r=indexedDB.open(name,4);
+  r.onupgradeneeded=()=>{const d=r.result,upgrade=r.transaction;for(const storeName of DB_STORE)if(!d.objectStoreNames.contains(storeName))d.createObjectStore(storeName,{keyPath:'id'});const punches=upgrade.objectStore('punches');if(!punches.indexNames.contains('timestamp'))punches.createIndex('timestamp','timestamp');if(!punches.indexNames.contains('memberId'))punches.createIndex('memberId','memberId');};
   r.onsuccess=()=>{r.result.onversionchange=()=>r.result.close();resolve(r.result);};r.onerror=()=>reject(r.error);r.onblocked=()=>reject(Error('Close every other TIPON tab/app window on this device, then reopen. Do not clear stored data.'));
 });}
 async function ensureOrganizationDatabase(orgId,{freshOnlineLogin=false}={}){
@@ -1622,16 +1622,14 @@ async function transitionWithAttendanceRecovery(punches,memberId,mode,centralRea
   updateScanResult('Refreshing attendance ledger','The selected Time Out could not find its open Time In locally. Rechecking the complete central attendance history.','neutral');
   const recovered=await window.TIPONSync.recoverAttendance();
   if(!recovered?.readOk)throw Error('The central attendance ledger could not be fully refreshed. No Time Out was recorded. Keep this terminal online, select Sync Now, and retry.');
-  await loadCollections();
-  renderTerminalLogs();
-  const refreshed=state.punches.filter(p=>(p.orgId===state.orgId||!p.orgId));
-  try{return TIPONCore.transition(refreshed,memberId,mode,clock(),COOLDOWN_MS);}
+  const memberEvents=state.punches.filter(p=>(p.orgId===state.orgId||!p.orgId)&&String(p.memberId)===String(memberId));
+  try{return TIPONCore.transition(memberEvents,memberId,mode,clock(),COOLDOWN_MS);}
   catch(retryError){
    const key=p=>String(p.sessionId||p.id);
-   const hasLaterAcceptedOut=input=>state.punches.some(p=>p&&!p.deleted&&!p.reviewStatus&&p.type==='OUT'&&String(p.memberId)===String(memberId)&&key(p)===key(input)&&Date.parse(p.timestamp)>Date.parse(input.timestamp));
-   const flaggedOpen=state.punches.some(p=>p&&!p.deleted&&p.type==='IN'&&String(p.memberId)===String(memberId)&&!!p.reviewStatus&&!hasLaterAcceptedOut(p));
+   const hasLaterAcceptedOut=input=>memberEvents.some(p=>p&&!p.deleted&&!p.reviewStatus&&p.type==='OUT'&&key(p)===key(input)&&Date.parse(p.timestamp)>Date.parse(input.timestamp));
+   const flaggedOpen=memberEvents.some(p=>p&&!p.deleted&&p.type==='IN'&&!!p.reviewStatus&&!hasLaterAcceptedOut(p));
    if(flaggedOpen)throw Error('The Time In shown in Attendance Logs is flagged for review and is not an accepted attendance session. It cannot be closed until an Administrator reviews or corrects it. No new punch was recorded.');
-   const outOfScopeOpen=state.punches.some(p=>p&&!p.deleted&&!p.reviewStatus&&p.type==='IN'&&String(p.memberId)===String(memberId)&&p.orgId&&p.orgId!==state.orgId&&!hasLaterAcceptedOut(p));
+   const outOfScopeOpen=memberEvents.some(p=>p&&!p.deleted&&!p.reviewStatus&&p.type==='IN'&&p.orgId&&p.orgId!==state.orgId&&!hasLaterAcceptedOut(p));
    if(outOfScopeOpen)throw Error('An open Time In shown in Attendance Logs is outside this organization’s verified ledger. No Time Out was recorded. Ask an Administrator to reconcile the record.');
    throw retryError;
   }
@@ -1648,10 +1646,10 @@ function canQueueUnresolvedTimeOut(mode,online,centralReadOk,error){
 /* A slow full-catalog poll must not block local biometric capture. Reuse the
  * currently running sync (if any), limit the preflight wait, and allow the
  * usual authenticated backend to validate queued records asynchronously. */
-async function fastAttendanceLedgerRead(maxWaitMs=20000){
+async function fastAttendanceLedgerRead(maxWaitMs=20000,memberId=''){
  if(!navigator.onLine)return {ok:false,readOk:false,offline:true};
  let timer;
- const pending=Promise.resolve().then(()=>TIPONSync.checkAttendance ? TIPONSync.checkAttendance() : TIPONSync.run()).catch(error=>({
+ const pending=Promise.resolve().then(()=>TIPONSync.checkAttendance ? TIPONSync.checkAttendance(memberId) : TIPONSync.run()).catch(error=>({
   ok:false,readOk:false,code:error?.code||'SYNC',error:String(error?.message||error)
  }));
  const cutoff=new Promise(resolve=>{
@@ -1672,7 +1670,7 @@ async function recordRecognizedFace(member,faceDistance,faceEvidence){
  const gpsOutcome=readGPS().then(gps=>({gps}),error=>({error}));
  try{
   updateScanResult('Checking attendance records', 'Verifying the member’s latest Time In and Time Out.');
-  const refreshed=await fastAttendanceLedgerRead();
+  const refreshed=await fastAttendanceLedgerRead(20000,member.id);
   centralReadOk=!!refreshed?.readOk;
   if(!centralReadOk&&['AUTH','ACCOUNT','DEVICE_DISABLED','FORBIDDEN','PROTOCOL'].includes(String(refreshed?.code||'').toUpperCase()))
    throw Object.assign(Error(refreshed.error||'Attendance account must reconnect.'),{code:refreshed.code});
@@ -1681,13 +1679,12 @@ async function recordRecognizedFace(member,faceDistance,faceEvidence){
   // Offline punching remains available and is reconciled by Apps Script later.
   if(navigator.onLine&&!centralReadOk)
    throw Error('Attendance verification did not complete. No punch was recorded. Check Settings & Offline for sync status, then step back and scan again.');
-  await loadCollections();
   if(!verifiedFaceEvidence(faceEvidence,member.id))
    throw Error('Face identity could not be verified against the latest directory. Attendance was NOT recorded. Ask an Administrator to check enrollment.');
   member=state.members.find(m=>m.id===member.id);
   if(!member)throw Error('Verified member is missing from the current directory. No attendance recorded.');
   let tx,needsSessionResolution=false;
-  const relevantPunches=state.punches.filter(p=>(p.orgId===state.orgId||!p.orgId));
+  const relevantPunches=state.punches.filter(p=>(p.orgId===state.orgId||!p.orgId)&&String(p.memberId)===String(member.id));
   try{tx=await transitionWithAttendanceRecovery(relevantPunches,member.id,mode,centralReadOk);}
   catch(error){
    if(canQueueUnresolvedTimeOut(mode,navigator.onLine,centralReadOk,error)){
@@ -1760,7 +1757,10 @@ async function recordRecognizedFace(member,faceDistance,faceEvidence){
     memberId:member.id,memberName:member.name,coop:member.coop,platform:site.platform,paygroupId:paygroupSelection.paygroupId,paygroup:paygroupSelection.paygroup,costCenter:String((state.paygroups||[]).find(pg=>String(pg.id)===String(paygroupSelection.paygroupId))?.costCenter||''),operationCode:paygroupSelection.operationCode,department:paygroupSelection.department,recordedById:state.user.id,siteId:site.id,siteName:site.name,requiresSessionResolution:needsSessionResolution,
     siteLat:site.lat,siteLng:site.lng,radius:Number(site.radius)||150,lat:gps.latitude,lng:gps.longitude,
     accuracy:gps.accuracy,distance,faceDistance,performedBy:state.user.username||state.user.name};
-  await commitPunch(punch,mode);state.scanRetryAt=0;state.scanRetryCount=0;TIPONAuth?.touchActivity?.();await loadCollections();renderTerminal();renderTerminalLogs();renderDashboard();
+  await commitPunch(punch,mode);state.scanRetryAt=0;state.scanRetryCount=0;TIPONAuth?.touchActivity?.();
+  const statePunchIndex=state.punches.findIndex(item=>String(item.id)===String(punch.id));
+  if(statePunchIndex>=0)state.punches[statePunchIndex]=punch;else state.punches.unshift(punch);
+  renderTerminal();if(state.page==='terminalLogs')renderTerminalLogs();if(state.page==='dashboard')renderDashboard();
   const syncPending=!centralReadOk;
   updateScanResult(`TIME ${punch.type} saved locally`,`${member.name} | ${member.memberNumber||member.id} | ${site.name} | ${displayTime(stamp)}. Stored on this device; automatic central sync follows.${syncPending?' Central confirmation pending.':''}`,'success');
   playTerminalSound('success');speakTerminal('Time '+(punch.type==='IN'?'in':'out')+' recorded for '+member.name+'.','success','punch:'+punch.id);showToast(`${member.name}: TIME ${punch.type} recorded.${syncPending?' Sync pending.':''}`,'success');
@@ -1789,8 +1789,9 @@ async function recordRecognizedFace(member,faceDistance,faceEvidence){
 }
 function commitPunch(punch,mode){return new Promise((resolve,reject)=>{
  const tx=db.transaction('punches','readwrite'),store=tx.objectStore('punches');let problem;
- const req=store.getAll();req.onsuccess=()=>{try{
-   const previous=TIPONCore.normalize(req.result.filter(p=>(p.orgId===state.orgId||!p.orgId)&&!p.reviewStatus),state.deviceId);
+ const fail=error=>{problem=error||Error('Unable to read this member attendance history.');try{tx.abort();}catch{}};
+ const commit=records=>{try{
+   const previous=TIPONCore.normalize((records||[]).filter(p=>(p.orgId===state.orgId||!p.orgId)&&String(p.memberId)===String(punch.memberId)&&!p.reviewStatus),state.deviceId);
    let action;
    if(punch.requiresSessionResolution&&mode==='out')action={type:'OUT',last:null};
    else action=TIPONCore.transition(previous,punch.memberId,mode,Date.parse(punch.timestamp),COOLDOWN_MS);
@@ -1798,7 +1799,19 @@ function commitPunch(punch,mode){return new Promise((resolve,reject)=>{
    punch.sessionId=action.type==='IN'?punch.id:(action.last?.sessionId||'');
    if(action.type==='OUT'&&action.last)punch.siteName=action.last.siteName;
    store.add(punch);
- }catch(err){problem=err;tx.abort();}};
+  }catch(error){fail(error);}};
+ if(store.indexNames.contains('memberId')){
+  const index=store.index('memberId'),memberKey=String(punch.memberId),keys=[memberKey];
+  if(/^\d+$/.test(memberKey)&&Number.isSafeInteger(Number(memberKey)))keys.push(Number(memberKey));
+  let pending=keys.length;const records=[];
+  for(const key of keys){
+   const request=index.getAll(key);
+   request.onsuccess=()=>{records.push(...request.result);pending--;if(!pending)commit([...new Map(records.map(item=>[String(item.id),item])).values()]);};
+   request.onerror=()=>fail(request.error);
+  }
+ }else{
+  const request=store.getAll();request.onsuccess=()=>commit(request.result);request.onerror=()=>fail(request.error);
+ }
  tx.oncomplete=resolve;tx.onabort=()=>reject(problem||tx.error||Error('Attendance transaction aborted.'));tx.onerror=()=>reject(tx.error);
 });}
 function eyeAspectRatio(points,indices){
