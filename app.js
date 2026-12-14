@@ -570,6 +570,17 @@ async function saveMemberForm(e){
  state.memberSaveBusy=true;const saveButton=$('memberForm').querySelector('[type="submit"]');if(saveButton)saveButton.disabled=true;
  try{return await persistMemberForm();}finally{state.memberSaveBusy=false;if(saveButton)saveButton.disabled=false;}
 }
+function memberPlatformAllowedForEnrollment(coop,platform){
+ const listed=TIPONPlatforms.optionsForCoop(coop).some(value=>
+  TIPONOrgCore.platformKey(value)===TIPONOrgCore.platformKey(platform));
+ if(listed)return true;
+ // A registrar may always use the exact Cooperative/BP assigned to the
+ // authenticated account, even if the local Business Platform directory is stale.
+ const user=state.user;
+ return user?.role==='registrar'&&
+  TIPONOrgCore.platformKey(user.coop)===TIPONOrgCore.platformKey(coop)&&
+  TIPONOrgCore.platformKey(user.platform)===TIPONOrgCore.platformKey(platform);
+}
 async function persistMemberForm(){
  const memberNumber=$('memberId').value.trim(),id=state.editMember?.id||memberNumber,name=memberNameFromFields(),
    coop=$('memberCoop').value,platform=$('memberPlatform').value.trim(),
@@ -577,7 +588,7 @@ async function persistMemberForm(){
    paygroupIds=window.TIPONPaygroups?.validateMemberAssignment(coop,platform,siteIds,window.TIPONPaygroups.readPicker('memberPaygroupChoices'))||[],
    workSchedule=readMemberWorkSchedule(),
    sites=siteIds.map(id=>memberSiteCatalog().find(x=>x.id===id&&!x.deleted));
- if(!memberNumber||!id||!name||!TIPONOrgCore.COOPS.includes(coop)||!TIPONPlatforms.optionsForCoop(coop).some(v=>TIPONOrgCore.platformKey(v)===TIPONOrgCore.platformKey(platform))){
+ if(!memberNumber||!id||!name||!TIPONOrgCore.COOPS.includes(coop)||!memberPlatformAllowedForEnrollment(coop,platform)){
    showToast('Enter Member ID, Last Name, First Name, Cooperative and its Business Platform.','error');return;
  }
  if(workSchedule.enabled&&(!workSchedule.days.length||!workSchedule.start||!workSchedule.end||workSchedule.start===workSchedule.end)){

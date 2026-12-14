@@ -265,6 +265,46 @@ test('Absenteeism with blank filters includes all history and flags open session
   assert.equal(data.rows[3].openSessions.length,0);
   assert.ok(data.rows[3].awolMembers.some(member=>member.id==='M2'));
 });
+test('New User member enrollment inherits approved Cooperative and BP while existing-member transfer remains editable',async()=>{
+ const org=source('organization.js'),start=org.indexOf('openMemberForm=async function(member){'),end=org.indexOf('openSiteForm=function(site){',start);
+ assert.ok(start>=0&&end>start);
+ const nodes={
+  memberCoop:{value:'',disabled:false},
+  memberPlatform:{value:'',disabled:false,options:[],append(option){this.options.push(option);}},
+  memberForm:{querySelector:()=>({disabled:false})}
+ };
+ const state={user:{role:'registrar',coop:'Asiapro',platform:'AP Cons'},sites:[],orgId:'org-1'};
+ let siteCalls=0;
+ const ctx={state,canEdit:()=>true,originalOpenMember:()=>{},fillCoopSelect:()=>{},
+  TIPONPlatforms:{fillScoped:(coopId,platformId,preferred)=>{nodes[platformId].value=preferred||'';}},
+  TIPONOrgCore:{platformKey:value=>String(value||'').normalize('NFKC').replace(/\\s+/g,' ').trim().toLowerCase()},
+  document:{createElement:()=>({value:'',textContent:''})},
+  $:id=>nodes[id]||null,fillMemberSites:()=>{siteCalls++;},
+  getOne:async()=>null,navigator:{onLine:false},console};
+ vm.createContext(ctx);vm.runInContext(org.slice(start,end),ctx);
+ await ctx.openMemberForm(null);
+ assert.equal(nodes.memberCoop.value,'Asiapro');
+ assert.equal(nodes.memberPlatform.value,'AP Cons');
+ assert.equal(nodes.memberCoop.disabled,true);
+ assert.equal(nodes.memberPlatform.disabled,true);
+ assert.equal(siteCalls,1);
+ await ctx.openMemberForm({id:'M1',coop:'Worklife',platform:'OCG',siteIds:['S1']});
+ assert.equal(nodes.memberCoop.value,'Worklife');
+ assert.equal(nodes.memberPlatform.value,'OCG');
+ assert.equal(nodes.memberCoop.disabled,false);
+ assert.equal(nodes.memberPlatform.disabled,false);
+});
+test('Registrar member enrollment accepts only the exact account MPC/BP when local BP options are stale',()=>{
+ const app=source('app.js'),start=app.indexOf('function memberPlatformAllowedForEnrollment('),end=app.indexOf('async function persistMemberForm(',start);
+ assert.ok(start>=0&&end>start);
+ const ctx={TIPONPlatforms:{optionsForCoop:()=>[]},
+  TIPONOrgCore:{platformKey:value=>String(value||'').normalize('NFKC').replace(/\\s+/g,' ').trim().toLowerCase()},
+  state:{user:{role:'registrar',coop:'Asiapro',platform:'AP Cons'}}};
+ vm.createContext(ctx);vm.runInContext(app.slice(start,end),ctx);
+ assert.equal(ctx.memberPlatformAllowedForEnrollment('Asiapro','AP Cons'),true);
+ assert.equal(ctx.memberPlatformAllowedForEnrollment('Asiapro','IMG'),false);
+ assert.equal(ctx.memberPlatformAllowedForEnrollment('Worklife','AP Cons'),false);
+});
 test('User transfers an in-scope member to valid selected Cooperative/BP without changing face data',()=>{
   const {ctx,members}=backend();const old=members[0];
   const r=ctx.tp5TransferUpdate_(actor,{memberId:old.id,baseRev:2,changes:{name:old.name,coop:'Worklife',platform:'OCG',siteIds:['site-2']}});

@@ -1,5 +1,5 @@
 {
   "app": "TIPON Face Attendance",
-  "version": "5.5.154",
-  "label": "Attendance session recovery and complete ledger synchronization"
+  "version": "5.5.155",
+  "label": "Registrar enrollment scope defaults and attendance session recovery"
 }
