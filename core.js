@@ -134,6 +134,8 @@
     if (type === 'IN' && workedDurationForDay(punches,memberId,resolved.currentDay) >= MAX_DUTY_MS)
       throw Error('8-hour duty limit reached for today. Time In is closed for this Philippine day.');
     const lastDay = last ? phStamp(last.timestamp).slice(0,10) : '';
+    if (type === 'IN' && last?.type === 'OUT' && lastDay === resolved.currentDay && now - epoch(last.timestamp) < cooldown)
+      throw Error('Wait at least 90 seconds after the previous Time Out before starting another Time In.');
     if (type === 'OUT' && last && lastDay === resolved.currentDay && now - epoch(last.timestamp) < cooldown)
       throw Error('Duplicate protection: wait at least 90 seconds between punches.');
     return {type,last,mode,dateSwitched:resolved.switched,previousDay:resolved.previousDay,currentDay:resolved.currentDay};

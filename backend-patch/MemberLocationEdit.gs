@@ -205,7 +205,12 @@ function tp5UserMemberFaceUpdateV2_(actor,q){
   return tp5MemberLocationResult_(actor,old,next,'USER_REENROLL_MEMBER_FACE');
 }
 function tp5MemberOpenSession_(id){
-  return TIPONOrgCore.project(tp5AllEvents_()).some(function(r){
+  var raw=tp5AllEvents_();
+  var corrected=typeof tp5ApplyAttendanceCorrections_==='function'
+    ?tp5ApplyAttendanceCorrections_(raw,raw):raw;
+  var sessions=typeof tp5ProjectAttendanceSafe_==='function'
+    ?tp5ProjectAttendanceSafe_(corrected):TIPONOrgCore.project(corrected);
+  return sessions.some(function(r){
     return String(r.memberId)===String(id)&&r.timeIn&&!r.timeOut;
   });
 }
@@ -296,8 +301,6 @@ function tp5UserMemberDelete_(actor,q){
   tp5Must_(Number.isInteger(Number(q.baseRev))&&
     Number(q.baseRev)===Number(old.rev||0),
     'The member changed on another device. Refresh and try again.','CONFLICT');
-  tp5Must_(!tp5MemberOpenSession_(old.id),
-    'Complete the member open Time Out before deleting their account.','OPEN_SESSION');
   var next=Object.assign({},old,{
     deleted:true,active:false,importPending:false,importedWithoutFace:false,
     template:null,consentAt:null,faceEnrollmentStatus:'deleted',

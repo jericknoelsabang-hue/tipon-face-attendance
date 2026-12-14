@@ -646,7 +646,7 @@ test('Admin/User edit routing and transient Time Out fallback are guarded',()=>{
   assert.ok(app.includes("const action=scheduleOnly?'memberWorkScheduleUpdateV2':isAdmin()?'adminMemberUpdateV2':'memberTransferUpdateV2'"));
   assert.ok(sync.includes("actor.role==='admin'?'adminMemberUpdateV2':'memberTransferUpdateV2'"));
   assert.ok(sync.includes('delete routeChanges.enrolledBy'));
-  assert.ok(!app.includes('if(!refreshed?.readOk)throw Error('));
+  assert.ok(!app.includes('const refreshed=await TIPONSync.recoverAttendance()'));
   const start=app.indexOf('function canQueueUnresolvedTimeOut('),end=app.indexOf('async function recordRecognizedFace(');
   assert.ok(start>=0&&end>start);
   const ctx={String};vm.createContext(ctx);vm.runInContext(app.slice(start,end),ctx);
@@ -1895,15 +1895,19 @@ test('Metadata-only backend saves member details and schedules with revision che
  assert.throws(()=>ctx.tp5MemberWorkScheduleUpdateV2_(actor,{memberId:'metadata-1',baseRev:2,workSchedule:schedule}),e=>e.code==='CONFLICT');
  assert.equal(audits.length,1);
 });
-test('Metadata-only backend rejects wrong scopes and blocks deleting open attendance',()=>{
- const {ctx,members,events}=metadataBackend();
+test('Metadata-only backend rejects wrong scopes but allows deletion with open and completed attendance',()=>{
+ const {ctx,members,events,audits}=metadataBackend();
  assert.throws(()=>ctx.tp5UserMemberDelete_({...actor,platform:'OCG'},{memberId:'metadata-1',baseRev:2}),e=>e.code==='FORBIDDEN');
- events.push({...event('metadata-in','IN','2026-11-05T00:00:00Z'),memberId:'metadata-1'});
- assert.throws(()=>ctx.tp5UserMemberDelete_(actor,{memberId:'metadata-1',baseRev:2}),e=>e.code==='OPEN_SESSION');
- assert.equal(members[0].deleted,undefined);
- events.push({...event('metadata-out','OUT','2026-11-05T09:00:00Z'),memberId:'metadata-1'});
+ events.push(
+  {...event('metadata-open-in','IN','2026-11-05T00:00:00Z'),memberId:'metadata-1',sessionId:'metadata-open-session'},
+  {...event('metadata-closed-in','IN','2026-11-05T01:00:00Z'),memberId:'metadata-1',sessionId:'metadata-closed-session'},
+  {...event('metadata-closed-out','OUT','2026-11-05T09:00:00Z'),memberId:'metadata-1',sessionId:'metadata-closed-session'}
+ );
  const response=ctx.tp5UserMemberDelete_(actor,{memberId:'metadata-1',baseRev:2});
- assert.equal(response.member.deleted,true);assert.equal(members[0].active,false);assert.equal(events.length,2);
+ assert.equal(response.member.deleted,true);assert.equal(members[0].active,false);
+ assert.equal(events.length,3,'Member deletion must preserve raw attendance history.');
+ assert.equal(events[0].type,'IN','An open Time In remains in the attendance ledger for audit/history.');
+ assert.equal(audits.length,1);
 });
 test('Slow configuration fetch falls back to the cached shell after a bounded timeout',async()=>{
  const handlers={},cached=new Response('window.TIPON_CONFIG={cached:true}'),delays=[];
@@ -2489,6 +2493,51 @@ test('Online attendance fails closed when the central ledger read is not confirm
  assert.match(record,/transitionWithAttendanceRecovery\(relevantPunches,member\.id,mode,centralReadOk\)/);
  assert.match(record,/Attendance verification did not complete\. No punch was recorded/);
  assert.match(record,/paygroupSelection=\{paygroupId:String\(tx\.last\.paygroupId\|\|''\),paygroup:String\(tx\.last\.paygroup\|\|''\),operationCode:String\(tx\.last\.operationCode\|\|''\),department:String\(tx\.last\.department\|\|''\)\}/);
+});
+test('Time In is blocked for 90 seconds after the previous Time Out, matching server cooldown',()=>{
+ const previousOut=event('previous-out','OUT','2026-12-14T09:20:44.000Z');
+ assert.throws(()=>Core.transition([previousOut],'TEST-1','in',Date.parse('2026-12-14T09:21:25.000Z'),90000),/90 seconds after the previous Time Out/);
+ assert.equal(Core.transition([previousOut],'TEST-1','in',Date.parse('2026-12-14T09:22:15.000Z'),90000).type,'IN');
+});
+test('Attendance correction rows are shown as review records, not valid open shifts',()=>{
+ const app=source('app.js'),start=app.indexOf('function projectTerminalLogEvents(events){'),end=app.indexOf('function filteredTerminalLogRows(){',start);
+ assert.ok(start>=0&&end>start);
+ const ctx={Map,Set,String,Number,Date,Array,Math,TIPONOrgCore:{project:events=>events.filter(e=>!e.reviewStatus).map(e=>({key:e.sessionId||e.id,memberId:e.memberId,memberName:e.memberName,coop:e.coop,platform:e.platform,siteId:e.siteId,location:e.siteName,timeIn:e.type==='IN'?e.timestamp:'',timeOut:e.type==='OUT'?e.timestamp:'',eventIds:events.map(x=>x.id)}))},resolveAttendancePaygroup:row=>row};
+ vm.createContext(ctx);vm.runInContext(app.slice(start,end)+'\nthis.project=projectTerminalLogEvents;',ctx);
+ const rejected={...event('rejected-in','IN','2026-12-14T09:21:25.000Z'),reviewStatus:'OVERLAP',syncError:'Time In is too close to the previous closed session.',cloudAck:false};
+ const accepted={...event('accepted-in','IN','2026-12-14T09:28:46.000Z'),sessionId:'accepted-session',cloudAck:true};
+ const rows=ctx.project([rejected,accepted]);
+ assert.equal(rows.length,2);
+ const review=rows.find(row=>row.syncStatus==='NEEDS_REVIEW');
+ assert.equal(review.timeIn,rejected.timestamp);assert.equal(review.syncError,rejected.syncError);
+ const open=rows.find(row=>row.key==='accepted-session');
+ assert.equal(open.syncStatus,'OPEN');assert.equal(open.timeOut,'');
+});
+test('Terminal Activity includes rejected and pending punches with an explicit state instead of hiding them',()=>{
+ const app=source('app.js'),start=app.indexOf('function renderTerminal(){'),end=app.indexOf('function updateScanResult(',start);
+ const render=app.slice(start,end);
+ assert.doesNotMatch(render,/&&!e\.reviewStatus/);
+ assert.match(render,/NEEDS REVIEW/);assert.match(render,/PENDING SYNC/);
+ assert.match(render,/todayPH\(new Date\(e\.timestamp\)\)/);
+});
+test('Member open-session guard applies attendance corrections in both backend helper variants',()=>{
+ const meta=source('backend-patch/MemberMetadata.gs'),loc=source('backend-patch/MemberLocationEdit.gs');
+ for(const sourceText of [meta,loc]){
+  const start=sourceText.indexOf('function tp5MemberOpenSession_(id){'),end=sourceText.indexOf('function tp5SameLocations_',start);
+  assert.ok(start>=0&&end>start);
+  const helper=sourceText.slice(start,end);
+  assert.match(helper,/tp5ApplyAttendanceCorrections_\(raw,raw\)/);
+  assert.match(helper,/tp5ProjectAttendanceSafe_\(corrected\)/);
+ }
+});
+test('Member deletion no longer depends on attendance recovery or open-session state',()=>{
+ const app=source('app.js'),start=app.indexOf('async function handleMemberTableClick(event){'),end=app.indexOf('function renderSites(){',start);
+ assert.ok(start>=0&&end>start);
+ const flow=app.slice(start,end);
+ assert.doesNotMatch(flow,/recoverAttendance/);
+ assert.doesNotMatch(flow,/memberOpenAttendanceSessions/);
+ assert.doesNotMatch(flow,/const openSessions=/);
+ assert.match(flow,/action:admin\?'adminMemberDelete':'memberUserDelete'/);
 });
 test('Frontend shell and release manifest use the same current version',()=>{
  const html=source('index.html'),sw=source('sw.js'),release=JSON.parse(source('release.json'));

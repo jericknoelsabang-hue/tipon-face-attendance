@@ -213,8 +213,20 @@ function renderTerminal(){
   setText('currentLat',d?d.latitude.toFixed(6):'—');setText('currentLng',d?d.longitude.toFixed(6):'—');setText('currentAccuracy',d?`${Math.round(d.accuracy)} m`:'—');setText('currentGpsTime',d?displayTime(d.timestamp):'—');setText('gpsStatusBadge',d?'GPS received':'Not checked');
   $('gpsStatusBadge').className=`badge ${d?'green':'gray'}`;
   setText('scannerModelState',state.modelReady?'AI: Loaded':'AI: Not loaded');
-  const todayEvents=state.punches.filter(e=>!e.deleted&&e.day===todayPH()&&!e.reviewStatus).sort((a,b)=>Date.parse(b.timestamp)-Date.parse(a.timestamp));
-  $('terminalRecent').innerHTML=todayEvents.length?todayEvents.slice(0,4).map(e=>`<div class="mini-feed-item"><div class="initial-avatar">${esc(initial(e.memberName))}</div><div class="desc"><b>${esc(e.memberName)} <span class="badge ${e.type==='IN'?'green':'amber'}">${e.type}</span></b><small>${esc(displayStamp(e.timestamp))} · ${esc(e.siteName)}</small></div></div>`).join(''):`<div class="empty-state">No check-ins yet</div>`;
+  const today=todayPH();
+  const todayEvents=state.punches.filter(e=>!e.deleted&&(e.orgId===state.orgId||!e.orgId)&&
+    Number.isFinite(Date.parse(e.timestamp))&&todayPH(new Date(e.timestamp))===today)
+    .sort((a,b)=>Date.parse(b.timestamp)-Date.parse(a.timestamp));
+  $('terminalRecent').innerHTML=todayEvents.length?todayEvents.slice(0,4).map(e=>{
+    const review=!!e.reviewStatus,pending=!review&&!e.cloudAck;
+    const sessionKey=String(e.sessionId||e.id);
+    const closed=e.type==='IN'&&state.punches.some(p=>!p.deleted&&!p.reviewStatus&&p.type==='OUT'&&
+      String(p.sessionId||p.id)===sessionKey&&Date.parse(p.timestamp)>Date.parse(e.timestamp));
+    const label=review?'NEEDS REVIEW':pending?'PENDING SYNC':e.type==='IN'&&!closed?'IN · OPEN':e.type;
+    const kind=review?'red':pending?'amber':e.type==='IN'?'green':'amber';
+    const detail=review?('Not accepted: '+String(e.syncError||e.reviewStatus||'Central server review required.')):pending?'Saved locally · awaiting central confirmation':'';
+    return `<div class="mini-feed-item"><div class="initial-avatar">${esc(initial(e.memberName))}</div><div class="desc"><b>${esc(e.memberName)} <span class="badge ${kind}">${esc(label)}</span></b><small>${esc(displayStamp(e.timestamp))} · ${esc(e.siteName||'Work location unavailable')}${detail?' · '+esc(detail):''}</small></div></div>`;
+  }).join(''):`<div class="empty-state">No check-ins yet</div>`;
 }
 function updateScanResult(title,detail,kind='neutral'){const el=$('scanResult');if(!el)return;el.className=`scan-message ${kind}`;el.innerHTML=`${pageIcon(kind==='success'?'check':kind==='error'?'alert':'scan')}<div><b>${esc(title)}</b><p>${esc(detail)}</p></div>`;if(kind==='error'&&state.page==='scanner')speakTerminal(title+'. '+detail,'error',title);}
 
@@ -799,8 +811,7 @@ async function persistMemberForm(){
  }
 }
 async function handleMemberTableClick(event){
- const edit=event.target.closest('[data-member-edit]'),
-   del=event.target.closest('[data-member-delete]');
+ const edit=event.target.closest('[data-member-edit]'),del=event.target.closest('[data-member-delete]');
  if(edit){
   const member=state.members.find(x=>x.id===edit.dataset.memberEdit&&!x.deleted);
   if(member){
@@ -811,65 +822,57 @@ async function handleMemberTableClick(event){
   return;
  }
  if(!del)return;
- const member=state.members.find(x=>x.id===del.dataset.memberDelete&&!x.deleted);
+ let member=state.members.find(x=>x.id===del.dataset.memberDelete&&!x.deleted);
  if(!member)return;
  const admin=isAdmin(),userAuthorized=canEdit()&&TIPONOrgCore.inScope(state.user,member);
- if(!admin&&!userAuthorized){
-  showToast('Only an Administrator or authorized User in this MPC/BP can delete this member.','error');
-  return;
- }
- if(member._pendingOp&&navigator.onLine){await TIPONSync.submitPendingNow();await loadCollections();Object.assign(member,await getOne('members',member.id));}
- const stored=await getOne('members',member.id);
- if(stored?._pendingOp){
-  showToast('This member has an unconfirmed edit. Complete central sync before deleting.','error');
-  return;
- }
- const openSession=TIPONOrgCore.project(state.punches.filter(p=>!p.deleted&&!p.reviewStatus)).some(r=>String(r.memberId)===String(member.id)&&r.timeIn&&!r.timeOut);
- if(openSession){showToast('Complete Time Out before deleting this member.','error');return;}
- const yes=await confirmAction('Delete Member',
-  'Remove '+member.name+' from the Member List? Attendance history is retained. The deletion is verified by the organization when online.');
- if(!yes)return;
+ if(!admin&&!userAuthorized){showToast('Only an Administrator or authorized User in this MPC/BP can delete this member.','error');return;}
  del.disabled=true;
- if(!navigator.onLine){
-  const opId=uuid(),local={...stored,deleted:true,active:false,pendingDelete:true,_pendingOp:opId};
-  const op={id:opId,type:'memberDeletes',value:{memberId:member.id,wasActive:stored.active!==false},baseRev:Number(stored.rev)||0,
+ try{
+  if(member._pendingOp&&navigator.onLine){
+   await TIPONSync.submitPendingNow();await loadCollections();
+   member=state.members.find(x=>x.id===member.id&&!x.deleted)||member;
+  }
+  const stored=await getOne('members',member.id);
+  if(!stored||stored.deleted)throw Error('Member record is no longer available. Refresh Member List and try again.');
+  if(stored._pendingOp){showToast('This member has an unconfirmed edit. Complete central sync before deleting.','error');return;}
+  const yes=await confirmAction('Delete Member',
+   'Remove '+member.name+' from the Member List? Attendance history is retained. The member can be deleted even when an attendance session has an open Time In. The deletion is verified by the organization when online.');
+  if(!yes)return;
+  if(!navigator.onLine){
+   const opId=uuid(),local={...stored,deleted:true,active:false,pendingDelete:true,_pendingOp:opId};
+   const op={id:opId,type:'memberDeletes',value:{memberId:member.id,wasActive:stored.active!==false},baseRev:Number(stored.rev)||0,
     orgId:state.orgId,ownerId:state.user.id,createdAt:new Date().toISOString(),everSent:false};
-  try{
-   await new Promise((resolve,reject)=>{const tx=db.transaction(['members','outbox'],'readwrite');tx.objectStore('members').put(local);tx.objectStore('outbox').put(op);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});
+   await new Promise((resolve,reject)=>{
+    const tx=db.transaction(['members','outbox'],'readwrite');
+    tx.objectStore('members').put(local);tx.objectStore('outbox').put(op);
+    tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);
+   });
    await loadCollections();renderMembers();renderDashboard();TIPONSync.kick();
    showToast('Deletion queued locally. The organization will confirm it when online.','info',8000);
-  }catch(error){showToast(error.message||String(error),'error',8000);}
-  finally{del.disabled=false;}
-  return;
- }
- try{
-  // Admin keeps the existing fully deployed endpoint. A User must have the
-  // new server-authorized memberUserDelete endpoint. Never use local deleteOne
-  // or an Admin token to bypass the private backend role permission.
-  const reply=await TIPONAPI.call({
-   action:admin?'adminMemberDelete':'memberUserDelete',
-   memberId:member.id,baseRev:Number(member.rev)||0
-  });
-  if(!reply.member||!reply.member.deleted||reply.member.id!==member.id||
-     reply.member.active!==false){
-   throw Error('The central server did not confirm Member deletion. No local deletion was applied.');
+   return;
   }
+  const reply=await TIPONAPI.call({action:admin?'adminMemberDelete':'memberUserDelete',
+   memberId:member.id,baseRev:Number(stored.rev)||0});
+  if(!reply.member||!reply.member.deleted||reply.member.id!==member.id||reply.member.active!==false)
+   throw Error('The central server did not confirm Member deletion. No local deletion was applied.');
   const latest=await getOne('members',member.id);
   if(latest?._pendingOp)throw Error('A concurrent edit appeared before deletion. Sync and try again.');
   const tombstone={...latest,...member,...reply.member,orgId:state.orgId,
-    deleted:true,active:false,template:null,consentAt:null,faceEnrollmentStatus:'deleted'};
+   deleted:true,active:false,template:null,consentAt:null,faceEnrollmentStatus:'deleted'};
   delete tombstone.descriptors;delete tombstone._pendingOp;
   await OrgDB.rawSave('members',tombstone);
   await loadCollections();renderMembers();renderDashboard();
   TIPONSync.kick();
   showToast('Member deleted centrally. Attendance history remains available in existing logs.','success',7500);
  }catch(error){
-  const message=error.code==='ACTION'||
-   /unknown action|unsupported action|not implemented/i.test(String(error.message||''))?
-   (admin?'Admin deletion requires the current private Apps Script backend. Nothing was deleted.':
-    'User Delete requires the private Apps Script memberUserDelete route. Nothing was deleted.'):
-   String(error.message||'Central deletion failed. No local deletion was applied.');
-  showToast(message,'error',9000);
+  const code=String(error?.code||'').toUpperCase();
+  const message=code==='OPEN_SESSION'
+   ?'The private Apps Script backend still has the old open-session deletion restriction. Update and deploy its member deletion route. No member data was changed.'
+   :error.code==='ACTION'||/unknown action|unsupported action|not implemented/i.test(String(error.message||''))
+    ?(admin?'Admin deletion requires the current private Apps Script backend. Nothing was deleted.':
+      'User Delete requires the private Apps Script memberUserDelete route. Nothing was deleted.')
+    :String(error.message||'Central deletion failed. No local deletion was applied.');
+  showToast(message,'error',11000);
  }finally{del.disabled=false;}
 }
 function renderSites(){
@@ -1181,16 +1184,38 @@ function projectTerminalLogEvents(events){
   const key=String(event.sessionId||event.id),list=sessions.get(key)||[];list.push(event);sessions.set(key,list);
  }
  for(const list of sessions.values()){
-  try{rows.push(...TIPONOrgCore.project(list));}
-  catch(error){
-   // Keep a malformed session visible as one editable/deletable attendance row.
-   // Use the real session key and retain all source events so corrections never
-   // target a synthetic ID or leave duplicate punches behind.
-   const valid=list.filter(event=>Number.isFinite(Date.parse(event.timestamp))&&(event.type==='IN'||event.type==='OUT'));
-   const firstIn=valid.find(event=>event.type==='IN'),lastOut=[...valid].reverse().find(event=>event.type==='OUT');
-   const source=list[0]||{};
-   rows.push({key:String(source.sessionId||source.id),memberId:String(source.memberId||''),memberName:source.memberName||'',coop:source.coop||'',platform:source.platform||'',siteId:source.siteId||'',location:source.siteName||source.location||'',correctionRev:Math.max(0,...list.map(event=>Number(event.correctionRev)||0)),
-    timeIn:firstIn?.timestamp||'',timeOut:lastOut?.timestamp||'',eventIds:list.map(event=>event.id),projectionIssue:String(error?.message||'Conflicting attendance events in this session.')});
+  const accepted=list.filter(event=>!event.reviewStatus&&!event.deleted);
+  const flagged=list.filter(event=>!!event.reviewStatus&&!event.deleted);
+  if(accepted.length){
+   try{
+    const projected=TIPONOrgCore.project(accepted);
+    rows.push(...projected.map(row=>{
+     const syncError=accepted.find(event=>event.syncError)?.syncError||'';
+     const pending=accepted.some(event=>!event.cloudAck);
+     const syncStatus=syncError?'SYNC_RETRY':pending?'PENDING_SYNC':row.timeIn&&!row.timeOut?'OPEN':'SYNCED';
+     return {...row,syncStatus,syncError,reviewStatus:''};
+    }));
+   }catch(error){
+    const valid=accepted.filter(event=>Number.isFinite(Date.parse(event.timestamp))&&(event.type==='IN'||event.type==='OUT'));
+    const firstIn=valid.find(event=>event.type==='IN'),lastOut=[...valid].reverse().find(event=>event.type==='OUT');
+    const source=accepted[0]||{};
+    rows.push({key:String(source.sessionId||source.id),memberId:String(source.memberId||''),memberName:source.memberName||'',
+     coop:source.coop||'',platform:source.platform||'',siteId:source.siteId||'',location:source.siteName||source.location||'',
+     correctionRev:Math.max(0,...accepted.map(event=>Number(event.correctionRev)||0)),
+     timeIn:firstIn?.timestamp||'',timeOut:lastOut?.timestamp||'',eventIds:accepted.map(event=>event.id),
+     projectionIssue:String(error?.message||'Conflicting attendance events in this session.'),
+     syncStatus:accepted.some(event=>!event.cloudAck)?'PENDING_SYNC':'SYNCED',syncError:''});
+   }
+  }
+  for(const event of flagged){
+   rows.push({key:'review:'+String(event.id),memberId:String(event.memberId||''),memberName:event.memberName||'',
+    coop:event.coop||'',platform:event.platform||'',siteId:event.siteId||'',location:event.siteName||event.location||'',
+    paygroupId:String(event.paygroupId||''),paygroup:String(event.paygroup||''),costCenter:String(event.costCenter||''),
+    operationCode:String(event.operationCode||''),department:String(event.department||''),
+    timeIn:event.type==='IN'?event.timestamp:'',timeOut:event.type==='OUT'?event.timestamp:'',
+    eventIds:[event.id],correctionRev:Number(event.correctionRev)||0,syncStatus:'NEEDS_REVIEW',
+    reviewStatus:String(event.reviewStatus||'REVIEW'),
+    syncError:String(event.syncError||event.error||'This punch was not accepted by the central attendance ledger.')});
   }
  }
  return rows.map(resolveAttendancePaygroup).sort((a,b)=>Date.parse(a.timeIn||a.timeOut)-Date.parse(b.timeIn||b.timeOut)||String(a.key).localeCompare(String(b.key)));
@@ -1200,7 +1225,7 @@ function filteredTerminalLogRows(){
  const from=filters.from,to=filters.to,siteId=filters.site,admin=isAdmin();
  const coop=admin?filters.coop:'',platform=admin?filters.platform:'',search=String($('terminalLogSearch')?.value||'').trim().toLowerCase();
  if(!validateAttendanceDateRange('terminalLogFrom','terminalLogTo','terminalLogDateError','terminalLogExport'))throw Error('To Date cannot be earlier than From Date.');
- const rows=projectTerminalLogEvents(state.punches.filter(p=>!p.deleted&&p.reviewStatus!=='rejected')).filter(r=>{
+ const rows=projectTerminalLogEvents(state.punches.filter(p=>!p.deleted)).filter(r=>{
   const stamp=r.timeIn||r.timeOut,day=TIPONCore.phStamp(stamp).slice(0,10);
   // A hidden filter must never expand data beyond the authenticated User MPC/BP
   // or a Physical Kiosk's GPS-approved site list.
@@ -1256,7 +1281,7 @@ function renderTerminalLogs(){
    const location=row.location||sitesById.get(row.siteId)||'—';
    const stamp=row.timeIn||row.timeOut;
    const localInput=value=>value?TIPONCore.phStamp(value).replace(' ','T').slice(0,16):'';
-   const action=canCorrectAttendance()?'<div class="row-inline">'+
+   const action=row.syncStatus==='NEEDS_REVIEW'?'<span class="badge red" title="'+esc(row.syncError||'Not accepted by the central server.')+'">Not accepted</span>':canCorrectAttendance()?'<div class="row-inline">'+
      '<button type="button" class="tiny-button" data-attendance-edit="'+esc(row.key)+'" data-in="'+esc(localInput(row.timeIn))+'" data-out="'+esc(localInput(row.timeOut))+'">Edit</button>'+
      '<button type="button" class="tiny-button delete" data-attendance-delete="'+esc(row.key)+'">Delete</button>'+
      '</div>':'—';
@@ -1268,8 +1293,11 @@ function renderTerminalLogs(){
     row.timeOut?TIPONCore.phStamp(row.timeOut).slice(0,10):'—',
     row.coop||'—',row.platform||'—',location,row.paygroup||'—',row.costCenter||'—',row.operationCode||'—',row.department||'—'
    ];
-   return '<tr>'+data.map(value=>'<td>'+esc(value)+'</td>').join('')+'<td>'+action+'</td></tr>';
-  }).join(''):'<tr><td colspan="13"><div class="empty-state">No records are available in this view. Try Reset Filters or Refresh. Stored records will not be erased.</div></td></tr>';
+   const statusLabel={NEEDS_REVIEW:'Needs review',SYNC_RETRY:'Sync retry',PENDING_SYNC:'Pending sync',OPEN:'Open',SYNCED:'Synced'}[row.syncStatus]||'Unknown';
+   const statusClass=row.syncStatus==='NEEDS_REVIEW'?'red':row.syncStatus==='SYNCED'?'green':row.syncStatus==='OPEN'||row.syncStatus==='PENDING_SYNC'||row.syncStatus==='SYNC_RETRY'?'amber':'gray';
+   const statusCell='<span class="badge '+statusClass+'"'+(row.syncError?' title="'+esc(row.syncError)+'"':'')+'>'+statusLabel+'</span>';
+   return '<tr>'+data.map(value=>'<td>'+esc(value)+'</td>').join('')+'<td>'+statusCell+'</td><td>'+action+'</td></tr>';
+  }).join(''):'<tr><td colspan="15"><div class="empty-state">No records are available in this view. Try Reset Filters or Refresh. Stored records will not be erased.</div></td></tr>';
   setText('terminalLogPageCount','Showing '+(filteredRows.length?offset+1:0)+'–'+Math.min(offset+pageSize,filteredRows.length)+' of '+filteredRows.length+' attendance records');
   setText('terminalLogPage','Page '+state.attendancePage+' of '+totalPages);
   if($('terminalLogPrev'))$('terminalLogPrev').disabled=state.attendancePage<=1;
@@ -1280,11 +1308,11 @@ function renderTerminalLogs(){
   setText('terminalLogPage','Page 1 of 1');
   if($('terminalLogPrev'))$('terminalLogPrev').disabled=true;
   if($('terminalLogNext'))$('terminalLogNext').disabled=true;
-  $('terminalLogRows').innerHTML='<tr><td colspan="12">'+esc(err.message)+'</td></tr>';
+  $('terminalLogRows').innerHTML='<tr><td colspan="15">'+esc(err.message)+'</td></tr>';
  }
 }
 function attendanceRowByKey(key){
- return projectTerminalLogEvents(state.punches.filter(p=>!p.deleted&&p.reviewStatus!=='rejected')).find(row=>String(row.key)===String(key));
+ return projectTerminalLogEvents(state.punches.filter(p=>!p.deleted)).find(row=>String(row.key)===String(key));
 }
 async function saveAttendanceCorrection(row,changes,reason,deleted=false){
  if(!canCorrectAttendance())throw Error('An approved Administrator or User session is required.');
