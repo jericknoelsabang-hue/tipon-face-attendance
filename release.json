@@ -1,5 +1,5 @@
 {
   "app": "TIPON Face Attendance",
-  "version": "5.5.153",
-  "label": "Schedule-aware Summary and exact shift durations"
+  "version": "5.5.155",
+  "label": "Registrar enrollment scope defaults and attendance session recovery"
 }

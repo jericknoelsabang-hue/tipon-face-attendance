@@ -265,6 +265,46 @@ test('Absenteeism with blank filters includes all history and flags open session
   assert.equal(data.rows[3].openSessions.length,0);
   assert.ok(data.rows[3].awolMembers.some(member=>member.id==='M2'));
 });
+test('New User member enrollment inherits approved Cooperative and BP while existing-member transfer remains editable',async()=>{
+ const org=source('organization.js'),start=org.indexOf('openMemberForm=async function(member){'),end=org.indexOf('openSiteForm=function(site){',start);
+ assert.ok(start>=0&&end>start);
+ const nodes={
+  memberCoop:{value:'',disabled:false},
+  memberPlatform:{value:'',disabled:false,options:[],append(option){this.options.push(option);}},
+  memberForm:{querySelector:()=>({disabled:false})}
+ };
+ const state={user:{role:'registrar',coop:'Asiapro',platform:'AP Cons'},sites:[],orgId:'org-1'};
+ let siteCalls=0;
+ const ctx={state,canEdit:()=>true,originalOpenMember:()=>{},fillCoopSelect:()=>{},
+  TIPONPlatforms:{fillScoped:(coopId,platformId,preferred)=>{nodes[platformId].value=preferred||'';}},
+  TIPONOrgCore:{platformKey:value=>String(value||'').normalize('NFKC').replace(/\\s+/g,' ').trim().toLowerCase()},
+  document:{createElement:()=>({value:'',textContent:''})},
+  $:id=>nodes[id]||null,fillMemberSites:()=>{siteCalls++;},
+  getOne:async()=>null,navigator:{onLine:false},console};
+ vm.createContext(ctx);vm.runInContext(org.slice(start,end),ctx);
+ await ctx.openMemberForm(null);
+ assert.equal(nodes.memberCoop.value,'Asiapro');
+ assert.equal(nodes.memberPlatform.value,'AP Cons');
+ assert.equal(nodes.memberCoop.disabled,true);
+ assert.equal(nodes.memberPlatform.disabled,true);
+ assert.equal(siteCalls,1);
+ await ctx.openMemberForm({id:'M1',coop:'Worklife',platform:'OCG',siteIds:['S1']});
+ assert.equal(nodes.memberCoop.value,'Worklife');
+ assert.equal(nodes.memberPlatform.value,'OCG');
+ assert.equal(nodes.memberCoop.disabled,false);
+ assert.equal(nodes.memberPlatform.disabled,false);
+});
+test('Registrar member enrollment accepts only the exact account MPC/BP when local BP options are stale',()=>{
+ const app=source('app.js'),start=app.indexOf('function memberPlatformAllowedForEnrollment('),end=app.indexOf('async function persistMemberForm(',start);
+ assert.ok(start>=0&&end>start);
+ const ctx={TIPONPlatforms:{optionsForCoop:()=>[]},
+  TIPONOrgCore:{platformKey:value=>String(value||'').normalize('NFKC').replace(/\\s+/g,' ').trim().toLowerCase()},
+  state:{user:{role:'registrar',coop:'Asiapro',platform:'AP Cons'}}};
+ vm.createContext(ctx);vm.runInContext(app.slice(start,end),ctx);
+ assert.equal(ctx.memberPlatformAllowedForEnrollment('Asiapro','AP Cons'),true);
+ assert.equal(ctx.memberPlatformAllowedForEnrollment('Asiapro','IMG'),false);
+ assert.equal(ctx.memberPlatformAllowedForEnrollment('Worklife','AP Cons'),false);
+});
 test('User transfers an in-scope member to valid selected Cooperative/BP without changing face data',()=>{
   const {ctx,members}=backend();const old=members[0];
   const r=ctx.tp5TransferUpdate_(actor,{memberId:old.id,baseRev:2,changes:{name:old.name,coop:'Worklife',platform:'OCG',siteIds:['site-2']}});
@@ -390,7 +430,8 @@ test('Fast Face Terminal combines GPS with one bounded central sync without weak
  assert.match(body,/const refreshed=await fastAttendanceLedgerRead\(\)/);
  assert.match(body,/const gpsResult=await gpsOutcome/);
  assert.doesNotMatch(body,/await TIPONSync\.submitPendingNow\(/);
- assert.match(body,/TIPONCore\.transition\(/);
+ assert.match(body,/transitionWithAttendanceRecovery\(relevantPunches,member\.id,mode,centralReadOk\)/);
+ assert.match(app,/TIPONCore\.transition\(punches,memberId,mode,clock\(\),COOLDOWN_MS\)/);
  assert.match(body,/gps\.accuracy<=gpsAccuracyLimit\(radius\)/);
  assert.match(body,/x\.distance<=radius/);
  assert.match(body,/await commitPunch\(punch,mode\)/);
@@ -487,12 +528,13 @@ test('Member dropdown includes all known Business Platforms and remains editable
   for(const code of ['GAK','MSG-SM','MSG-NM','OCG','CUSTOM'])assert.ok(!controls.memberPlatform.innerHTML.includes('value="'+code+'"'));
   ctx.TIPONPlatforms.fill('sitePlatform','AP Cons');assert.equal(controls.sitePlatform.disabled,true);
 });
-test('New enrollment opens with Cooperative/BP placeholders and schedule fields appear for Add and Edit',()=>{
+test('New enrollment inherits the User account Cooperative/BP and schedule fields appear for Add and Edit',()=>{
   const app=source('app.js'),org=source('organization.js'),html=source('index.html');
   assert.ok(app.includes("$('memberCoop').value=member?.coop||'';"));
   assert.ok(app.includes("TIPONPlatforms.fillScoped('memberCoop','memberPlatform',member?.platform||'');"));
-  assert.ok(org.includes("$('memberCoop').value=member?.coop||'';"));
-  assert.ok(org.includes("TIPONPlatforms.fillScoped('memberCoop','memberPlatform',member?.platform||'');"));
+  assert.ok(org.includes("const enrollmentCoop=member?.coop||(user?state.user.coop:'');"));
+  assert.ok(org.includes("const enrollmentPlatform=member?.platform||(user?state.user.platform:'');"));
+  assert.ok(org.includes("$('memberCoop').disabled=true;$('memberPlatform').disabled=true;"));
   for(const id of ['memberWorkDays','memberWorkStart','memberWorkEnd','adminMemberWorkDays','adminMemberWorkStart','adminMemberWorkEnd'])assert.ok(html.includes('id="'+id+'"'));
   assert.match(app,/workSchedule=readMemberWorkSchedule\(\)/);
   assert.match(source('admin-member-editor.js'),/workSchedule=readAdminWorkSchedule\(\)/);
@@ -2341,12 +2383,41 @@ test('Face Terminal fullscreen uses the full viewport and balanced centered came
  assert.match(css,/@media\(max-width:900px\)/);
  assert.match(css,/body\.terminal-fullscreen \.scanner-side>\.gps-panel\{[\s\S]*display:block!important/);
 });
+test('Attendance sync fails closed when the central ledger has more pages than one sync cycle',()=>{
+ const sync=source('sync.js');
+ assert.match(sync,/for\(let pages=0;pages<50;pages\+\+\)/);
+ assert.match(sync,/if\(!r\.more\)\{complete=true;break;\}/);
+ assert.match(sync,/if\(!complete\)throw Object\.assign\(Error\('Attendance ledger could not be fully synchronized/);
+});
+test('Time Out recovers the complete central ledger when the incremental cursor misses an open Time In',async()=>{
+ const app=source('app.js'),start=app.indexOf('async function transitionWithAttendanceRecovery('),end=app.indexOf('function canQueueUnresolvedTimeOut(',start);
+ assert.ok(start>=0&&end>start);
+ const now=Date.parse('2026-10-29T03:00:00Z');
+ const previousOut={...event('previous-out','OUT',new Date(now-3*60*60*1000).toISOString()),sessionId:'previous-session'};
+ const remoteIn={...event('remote-open-in','IN',new Date(now-2*60*60*1000).toISOString()),sessionId:'remote-session'};
+ const state={orgId:'org-1',punches:[previousOut]};let recoveryCalls=0;
+ const ctx={TIPONCore:Core,COOLDOWN_MS:90000,Date,navigator:{onLine:true},window:{TIPONSync:{recoverAttendance:async()=>{recoveryCalls++;state.punches.push(remoteIn);return {readOk:true};}}},state,loadCollections:async()=>{},renderTerminalLogs:()=>{},updateScanResult:()=>{}};
+ vm.createContext(ctx);vm.runInContext(app.slice(start,end),ctx);
+ const tx=await ctx.transitionWithAttendanceRecovery([previousOut],'TEST-1','out',true,()=>now);
+ assert.equal(recoveryCalls,1);assert.equal(tx.type,'OUT');assert.equal(tx.last.id,'remote-open-in');
+});
+test('Time Out remains blocked when full recovery confirms there is no open Time In',async()=>{
+ const app=source('app.js'),start=app.indexOf('async function transitionWithAttendanceRecovery('),end=app.indexOf('function canQueueUnresolvedTimeOut(',start);
+ assert.ok(start>=0&&end>start);
+ const now=Date.parse('2026-10-29T03:00:00Z'),previousOut={...event('previous-out','OUT',new Date(now-3*60*60*1000).toISOString()),sessionId:'previous-session'};
+ const state={orgId:'org-1',punches:[previousOut]};let recoveryCalls=0;
+ const ctx={TIPONCore:Core,COOLDOWN_MS:90000,Date,navigator:{onLine:true},window:{TIPONSync:{recoverAttendance:async()=>{recoveryCalls++;return {readOk:true};}}},state,loadCollections:async()=>{},renderTerminalLogs:()=>{},updateScanResult:()=>{}};
+ vm.createContext(ctx);vm.runInContext(app.slice(start,end),ctx);
+ await assert.rejects(()=>ctx.transitionWithAttendanceRecovery([previousOut],'TEST-1','out',true,()=>now),/Already timed out today/);
+ assert.equal(recoveryCalls,1);
+});
 test('Online attendance fails closed when the central ledger read is not confirmed',()=>{
  const app=source('app.js');
  const start=app.indexOf('async function recordRecognizedFace(');
  const end=app.indexOf('function commitPunch(',start);
  const record=app.slice(start,end);
  assert.match(record,/if\(navigator\.onLine&&!centralReadOk\)/);
+ assert.match(record,/transitionWithAttendanceRecovery\(relevantPunches,member\.id,mode,centralReadOk\)/);
  assert.match(record,/Attendance verification did not complete\. No punch was recorded/);
  assert.match(record,/paygroupSelection=\{paygroupId:String\(tx\.last\.paygroupId\|\|''\),paygroup:String\(tx\.last\.paygroup\|\|''\),operationCode:String\(tx\.last\.operationCode\|\|''\),department:String\(tx\.last\.department\|\|''\)\}/);
 });

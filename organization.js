@@ -220,10 +220,28 @@ openMemberForm=async function(member){
  originalOpenMember(member);
  if(!user){$('memberCoop').disabled=false;$('memberPlatform').disabled=false;return;}
  fillCoopSelect('memberCoop');
- $('memberCoop').value=member?.coop||'';
- TIPONPlatforms.fillScoped('memberCoop','memberPlatform',member?.platform||'');
+ const enrollmentCoop=member?.coop||(user?state.user.coop:'');
+ const enrollmentPlatform=member?.platform||(user?state.user.platform:'');
+ $('memberCoop').value=enrollmentCoop;
+ TIPONPlatforms.fillScoped('memberCoop','memberPlatform',enrollmentPlatform);
+ if(!member){
+  // A new User enrollment must inherit the Cooperative and Business Platform
+  // assigned to the authenticated account. Do not leave the disabled BP
+  // selector blank when a custom approved platform is not in the local cache.
+  const platformSelect=$('memberPlatform');
+  const platformKey=TIPONOrgCore.platformKey(enrollmentPlatform);
+  if(platformSelect&&platformKey&&!Array.from(platformSelect.options||[]).some(option=>
+    TIPONOrgCore.platformKey(option.value)===platformKey)){
+    const option=document.createElement('option');
+    option.value=enrollmentPlatform;option.textContent=enrollmentPlatform;
+    platformSelect.append(option);
+  }
+  if(platformSelect)platformSelect.value=enrollmentPlatform;
+  $('memberCoop').disabled=true;$('memberPlatform').disabled=true;
+  fillMemberSites();return;
+ }
+ // Existing-member transfer remains editable within the approved transfer flow.
  $('memberCoop').disabled=false;$('memberPlatform').disabled=false;
- if(!member){fillMemberSites();return;}
  const save=$('memberForm').querySelector('[type="submit"]');
  if(save)save.disabled=true;
  try{
