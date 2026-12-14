@@ -1,5 +1,5 @@
 {
   "app": "TIPON Face Attendance",
-  "version": "5.5.157",
-  "label": "Attendance review visibility, Time In cooldown parity and corrected open-session checks"
+  "version": "5.5.158",
+  "label": "Attendance review visibility and member deletion without open-session restriction"
 }
