@@ -841,13 +841,18 @@ async function handleMemberTableClick(event){
    await TIPONSync.submitPendingNow();await loadCollections();
    member=state.members.find(x=>x.id===member.id&&!x.deleted)||member;
   }
-  const stored=await getOne('members',member.id);
-  if(stored?._pendingOp){showToast('This member has an unconfirmed edit. Complete central sync before deleting.','error');return;}
+  let stored=await getOne('members',member.id);
+  if(!stored||stored.deleted)throw Error('Member record is no longer available. Refresh Member List and try again.');
+  if(stored._pendingOp){showToast('This member has an unconfirmed edit. Complete central sync before deleting.','error');return;}
   if(navigator.onLine){
    showToast('Refreshing the complete attendance ledger before member deletion…','info',5000);
    const refreshed=await TIPONSync.recoverAttendance();
    if(!refreshed?.readOk)throw Error(refreshed?.error||'The complete attendance ledger could not be verified. No member data was changed.');
    await loadCollections();renderTerminalLogs();
+   member=state.members.find(x=>x.id===member.id&&!x.deleted)||member;
+   stored=await getOne('members',member.id);
+   if(!stored||stored.deleted)throw Error('Member record changed or was deleted on another device. Refresh Member List.');
+   if(stored._pendingOp)throw Error('A member edit is still awaiting central confirmation. No deletion was attempted.');
   }
   const openSessions=memberOpenAttendanceSessions(member.id);
   if(openSessions.length){showToast(describeMemberOpenAttendanceSessions(member,openSessions),'error',11000);return;}
@@ -868,7 +873,7 @@ async function handleMemberTableClick(event){
    return;
   }
   const deleteOnServer=()=>TIPONAPI.call({action:admin?'adminMemberDelete':'memberUserDelete',
-   memberId:member.id,baseRev:Number(member.rev)||0});
+   memberId:member.id,baseRev:Number(stored.rev)||0});
   let reply;
   try{reply=await deleteOnServer();}
   catch(error){
