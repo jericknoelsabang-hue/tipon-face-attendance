@@ -646,7 +646,7 @@ test('Admin/User edit routing and transient Time Out fallback are guarded',()=>{
   assert.ok(app.includes("const action=scheduleOnly?'memberWorkScheduleUpdateV2':isAdmin()?'adminMemberUpdateV2':'memberTransferUpdateV2'"));
   assert.ok(sync.includes("actor.role==='admin'?'adminMemberUpdateV2':'memberTransferUpdateV2'"));
   assert.ok(sync.includes('delete routeChanges.enrolledBy'));
-  assert.ok(app.includes('const refreshed=await TIPONSync.recoverAttendance()'));
+  assert.ok(!app.includes('const refreshed=await TIPONSync.recoverAttendance()'));
   const start=app.indexOf('function canQueueUnresolvedTimeOut('),end=app.indexOf('async function recordRecognizedFace(');
   assert.ok(start>=0&&end>start);
   const ctx={String};vm.createContext(ctx);vm.runInContext(app.slice(start,end),ctx);
