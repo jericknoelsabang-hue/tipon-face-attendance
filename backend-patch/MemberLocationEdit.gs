@@ -301,8 +301,6 @@ function tp5UserMemberDelete_(actor,q){
   tp5Must_(Number.isInteger(Number(q.baseRev))&&
     Number(q.baseRev)===Number(old.rev||0),
     'The member changed on another device. Refresh and try again.','CONFLICT');
-  tp5Must_(!tp5MemberOpenSession_(old.id),
-    'Complete the member open Time Out before deleting their account.','OPEN_SESSION');
   var next=Object.assign({},old,{
     deleted:true,active:false,importPending:false,importedWithoutFace:false,
     template:null,consentAt:null,faceEnrollmentStatus:'deleted',
