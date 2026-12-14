@@ -1895,15 +1895,19 @@ test('Metadata-only backend saves member details and schedules with revision che
  assert.throws(()=>ctx.tp5MemberWorkScheduleUpdateV2_(actor,{memberId:'metadata-1',baseRev:2,workSchedule:schedule}),e=>e.code==='CONFLICT');
  assert.equal(audits.length,1);
 });
-test('Metadata-only backend rejects wrong scopes and blocks deleting open attendance',()=>{
- const {ctx,members,events}=metadataBackend();
+test('Metadata-only backend rejects wrong scopes but allows deletion with open and completed attendance',()=>{
+ const {ctx,members,events,audits}=metadataBackend();
  assert.throws(()=>ctx.tp5UserMemberDelete_({...actor,platform:'OCG'},{memberId:'metadata-1',baseRev:2}),e=>e.code==='FORBIDDEN');
- events.push({...event('metadata-in','IN','2026-11-05T00:00:00Z'),memberId:'metadata-1'});
- assert.throws(()=>ctx.tp5UserMemberDelete_(actor,{memberId:'metadata-1',baseRev:2}),e=>e.code==='OPEN_SESSION');
- assert.equal(members[0].deleted,undefined);
- events.push({...event('metadata-out','OUT','2026-11-05T09:00:00Z'),memberId:'metadata-1'});
+ events.push(
+  {...event('metadata-open-in','IN','2026-11-05T00:00:00Z'),memberId:'metadata-1',sessionId:'metadata-open-session'},
+  {...event('metadata-closed-in','IN','2026-11-05T01:00:00Z'),memberId:'metadata-1',sessionId:'metadata-closed-session'},
+  {...event('metadata-closed-out','OUT','2026-11-05T09:00:00Z'),memberId:'metadata-1',sessionId:'metadata-closed-session'}
+ );
  const response=ctx.tp5UserMemberDelete_(actor,{memberId:'metadata-1',baseRev:2});
- assert.equal(response.member.deleted,true);assert.equal(members[0].active,false);assert.equal(events.length,2);
+ assert.equal(response.member.deleted,true);assert.equal(members[0].active,false);
+ assert.equal(events.length,3,'Member deletion must preserve raw attendance history.');
+ assert.equal(events[0].type,'IN','An open Time In remains in the attendance ledger for audit/history.');
+ assert.equal(audits.length,1);
 });
 test('Slow configuration fetch falls back to the cached shell after a bounded timeout',async()=>{
  const handlers={},cached=new Response('window.TIPON_CONFIG={cached:true}'),delays=[];
@@ -2526,14 +2530,14 @@ test('Member open-session guard applies attendance corrections in both backend h
   assert.match(helper,/tp5ProjectAttendanceSafe_\(corrected\)/);
  }
 });
-test('Member deletion refreshes the complete corrected ledger before blocking on open sessions',()=>{
- const app=source('app.js'),start=app.indexOf('function memberOpenAttendanceSessions('),end=app.indexOf('function renderSites(){',start);
+test('Member deletion no longer depends on attendance recovery or open-session state',()=>{
+ const app=source('app.js'),start=app.indexOf('async function handleMemberTableClick(event){'),end=app.indexOf('function renderSites(){',start);
  assert.ok(start>=0&&end>start);
  const flow=app.slice(start,end);
- assert.match(flow,/TIPONSync\.recoverAttendance\(\)/);
- assert.match(flow,/memberOpenAttendanceSessions\(member\.id\)/);
- assert.match(flow,/OPEN_SESSION/);
- assert.match(flow,/The central server still reports an open session although the full corrected attendance ledger shows none/);
+ assert.doesNotMatch(flow,/recoverAttendance/);
+ assert.doesNotMatch(flow,/memberOpenAttendanceSessions/);
+ assert.doesNotMatch(flow,/const openSessions=/);
+ assert.match(flow,/action:admin\?'adminMemberDelete':'memberUserDelete'/);
 });
 test('Frontend shell and release manifest use the same current version',()=>{
  const html=source('index.html'),sw=source('sw.js'),release=JSON.parse(source('release.json'));
