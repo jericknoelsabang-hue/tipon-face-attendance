@@ -390,7 +390,8 @@ test('Fast Face Terminal combines GPS with one bounded central sync without weak
  assert.match(body,/const refreshed=await fastAttendanceLedgerRead\(\)/);
  assert.match(body,/const gpsResult=await gpsOutcome/);
  assert.doesNotMatch(body,/await TIPONSync\.submitPendingNow\(/);
- assert.match(body,/TIPONCore\.transition\(/);
+ assert.match(body,/transitionWithAttendanceRecovery\(relevantPunches,member\.id,mode,centralReadOk\)/);
+ assert.match(app,/TIPONCore\.transition\(punches,memberId,mode,clock\(\),COOLDOWN_MS\)/);
  assert.match(body,/gps\.accuracy<=gpsAccuracyLimit\(radius\)/);
  assert.match(body,/x\.distance<=radius/);
  assert.match(body,/await commitPunch\(punch,mode\)/);
